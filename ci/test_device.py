@@ -18,10 +18,16 @@ def adb(*args):
 
 def node(*, text=None, resource=None):
     deadline = time.monotonic() + 45
+    tree = ET.Element("hierarchy")
     while time.monotonic() < deadline:
-        adb("shell", "uiautomator", "dump", "/data/local/tmp/duplete-window.xml")
-        tree = ET.fromstring(adb("shell", "cat", "/data/local/tmp/duplete-window.xml"))
+        path = "/data/local/tmp/duplete-window.xml"
+        snapshot = adb("shell", f"rm -f {path}; uiautomator dump {path} >/dev/null; if test -s {path}; then cat {path}; fi")
+        if not snapshot.strip():
+            continue
+        tree = ET.fromstring(snapshot)
         for element in tree.iter("node"):
+            if element.get("enabled") == "false":
+                continue
             if text is not None and element.get("text", "").casefold() == text.casefold():
                 return element
             if resource and element.get("resource-id", "").endswith(":id/" + resource):
@@ -51,11 +57,13 @@ def test_document_sources(indexed_file):
 
     api = int(adb("shell", "getprop", "ro.build.version.sdk"))
     permission = "READ_MEDIA_AUDIO" if api >= 33 else "READ_EXTERNAL_STORAGE"
+    adb("shell", "am", "force-stop", APP)
     adb("shell", "pm", "revoke", APP, "android.permission." + permission)
     launch()
     tap(text="Sources")
     tap(text="Add folder")
     tap(text="Duplete-folder-ci")
+    node(text="Nested")
     tap(text="Use this folder")
     tap(text="Allow")
     node(text="2 audio files")
