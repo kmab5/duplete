@@ -22,7 +22,7 @@ def node(*, text=None, resource=None):
         adb("shell", "uiautomator", "dump", "/data/local/tmp/duplete-window.xml")
         tree = ET.fromstring(adb("shell", "cat", "/data/local/tmp/duplete-window.xml"))
         for element in tree.iter("node"):
-            if text is not None and element.get("text") == text:
+            if text is not None and element.get("text", "").casefold() == text.casefold():
                 return element
             if resource and element.get("resource-id", "").endswith(":id/" + resource):
                 return element
@@ -38,6 +38,38 @@ def tap(**selector):
 
 def launch():
     adb("shell", "am", "start", "-W", "-n", APP + "/.MainActivity")
+
+
+def test_document_sources(indexed_file):
+    # Two real copies under a hidden-from-MediaStore tree. The directly picked
+    # file also appears during traversal and must not become a third result.
+    root = "/sdcard/Download/Duplete-folder-ci"
+    adb("shell", "mkdir", "-p", root + "/Nested")
+    adb("shell", "touch", root + "/.nomedia")
+    for subpath in ["/Track.wav", "/Nested/Track.wav"]:
+        adb("shell", "cp", indexed_file, root + subpath)
+
+    api = int(adb("shell", "getprop", "ro.build.version.sdk"))
+    permission = "READ_MEDIA_AUDIO" if api >= 33 else "READ_EXTERNAL_STORAGE"
+    adb("shell", "pm", "revoke", APP, "android.permission." + permission)
+    launch()
+    tap(text="Sources")
+    tap(text="Add folder")
+    tap(text="Duplete-folder-ci")
+    tap(text="Use this folder")
+    tap(text="Allow")
+    node(text="2 audio files")
+    tap(text="Sources")
+    tap(text="Add files")
+    tap(text="Track.wav")
+    node(text="2 selected sources")
+    node(text="2 audio files")
+    adb("shell", "am", "force-stop", APP)
+    launch()
+    tap(text="Scan sources")
+    node(text="2 audio files")
+    node(text="2 selected sources")
+    print("Passed folder recursion, folder/file overlap, distinct copies and persisted grants without audio permission.")
 
 
 def main():
@@ -87,6 +119,8 @@ def main():
     adb("shell", "settings", "put", "system", "font_scale", "1.3")
     node(text="Scan again")
     print("Passed permission denial/retry, empty scan, media discovery, rescan, rotation and large-text checks.")
+    adb("shell", "settings", "put", "system", "font_scale", "1.0")
+    test_document_sources(remote)
 
 
 if __name__ == "__main__":

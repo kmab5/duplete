@@ -128,6 +128,7 @@ private fun ScanPanel(
         !canScan -> "connect your library"
         state is LibraryState.Scanning -> "scanning library"
         state is LibraryState.Cancelled -> "scan cancelled"
+        state is LibraryState.Results && state.files.isEmpty() && state.unavailable.isNotEmpty() -> "incomplete scan"
         state is LibraryState.Results && state.files.isEmpty() -> "no audio found"
         state is LibraryState.Results -> "${state.files.size} audio " + if (state.files.size == 1) "file" else "files"
         selected > 0 -> "selected sources"

@@ -14,7 +14,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 data class ScanSource(val uri: Uri, val label: String)
-private data class Directory(val id: String, val path: String)
 
 internal class LibraryScanner(private val context: Context, private val progress: suspend (Int) -> Unit) {
     private val index = ScanIndex()
@@ -73,13 +72,9 @@ internal class LibraryScanner(private val context: Context, private val progress
 
     private suspend fun readTree(source: ScanSource) {
         val tree = source.uri
-        val directories = ArrayDeque<Directory>()
-        val attempted = hashSetOf<String>()
-        directories.add(Directory(DocumentsContract.getTreeDocumentId(tree), source.label + "/"))
-        while (directories.isNotEmpty()) {
-            val directory = directories.removeFirst()
+        walkDirectories(ScanDirectory(DocumentsContract.getTreeDocumentId(tree), source.label + "/")) { directory, enqueue ->
             val identity = tree.authority to directory.id
-            if (identity in visited || !attempted.add(directory.id)) continue
+            if (identity in visited) return@walkDirectories
             attempt(directory.path) {
                 val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, directory.id)
                 query(children, documentColumns).use { cursor ->
@@ -89,7 +84,7 @@ internal class LibraryScanner(private val context: Context, private val progress
                         val name = cursor.getString(1).orEmpty()
                         val mime = cursor.getString(2)
                         if (mime == Document.MIME_TYPE_DIR) {
-                            directories.add(Directory(id, directory.path + name + "/"))
+                            enqueue(ScanDirectory(id, directory.path + name + "/"))
                         } else if (isAudioDocument(name, mime)) {
                             addDocument(DocumentsContract.buildDocumentUriUsingTree(tree, id), id, name, directory.path)
                         }
@@ -146,6 +141,7 @@ internal class LibraryScanner(private val context: Context, private val progress
     }
 
     // Runs on Dispatchers.IO. Cancellation also interrupts a blocked provider query.
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private suspend fun query(uri: Uri, columns: Array<String>): Cursor = suspendCancellableCoroutine { continuation ->
         val signal = CancellationSignal()
         continuation.invokeOnCancellation { signal.cancel() }

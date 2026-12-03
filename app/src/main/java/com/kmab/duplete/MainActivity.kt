@@ -2,11 +2,13 @@ package com.kmab.duplete
 
 import android.Manifest
 import android.content.Intent
+import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.provider.DocumentsContract
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -33,8 +35,17 @@ class MainActivity : ComponentActivity() {
     private val chooseFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let { library.add(listOf(it), granted) }
     }
-    private val chooseFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    private val chooseFiles = registerForActivityResult(object : ActivityResultContracts.OpenMultipleDocuments() {
+        override fun createIntent(context: Context, input: Array<String>): Intent =
+            super.createIntent(context, input).putExtra(DocumentsContract.EXTRA_INITIAL_URI, pickerLocation())
+    }) { uris ->
         library.add(uris, granted)
+    }
+
+    private fun pickerLocation(): Uri {
+        val tree = library.sources.value.lastOrNull { DocumentsContract.isTreeUri(it.uri) }?.uri
+        return if (tree == null) DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download")
+        else DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
     }
 
     private fun requestDeviceAccess() {
@@ -55,7 +66,7 @@ class MainActivity : ComponentActivity() {
             LibraryScreen(state, granted, denied, settingsNeeded, sources,
                 onAction = { if (granted || sources.isNotEmpty()) library.scan(granted) else requestDeviceAccess() },
                 onCancel = library::cancel,
-                onFolder = { chooseFolder.launch(null) },
+                onFolder = { chooseFolder.launch(pickerLocation()) },
                 onFiles = { chooseFiles.launch(arrayOf("*/*")) },
                 onRemove = { library.remove(it, granted) },
                 onPermission = ::requestDeviceAccess,
