@@ -16,15 +16,16 @@ def adb(*args):
     return subprocess.check_output(["adb", *args], text=True, timeout=45)
 
 
+def screen():
+    path = "/data/local/tmp/duplete-window.xml"
+    snapshot = adb("shell", f"rm -f {path}; uiautomator dump {path} >/dev/null; if test -s {path}; then cat {path}; fi")
+    return ET.fromstring(snapshot) if snapshot.strip() else ET.Element("hierarchy")
+
+
 def node(*, text=None, resource=None, description=None):
     deadline = time.monotonic() + 45
-    tree = ET.Element("hierarchy")
     while time.monotonic() < deadline:
-        path = "/data/local/tmp/duplete-window.xml"
-        snapshot = adb("shell", f"rm -f {path}; uiautomator dump {path} >/dev/null; if test -s {path}; then cat {path}; fi")
-        if not snapshot.strip():
-            continue
-        tree = ET.fromstring(snapshot)
+        tree = screen()
         for element in tree.iter("node"):
             if element.get("enabled") == "false":
                 continue
@@ -39,13 +40,35 @@ def node(*, text=None, resource=None, description=None):
 
 
 def tap(**selector):
-    bounds = node(**selector).attrib["bounds"]
+    tap_element(node(**selector))
+
+
+def tap_element(element):
+    bounds = element.attrib["bounds"]
     left, top, right, bottom = map(int, re.findall(r"\d+", bounds))
     adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
 
 
 def launch():
     adb("shell", "am", "start", "-W", "-n", APP + "/.MainActivity")
+
+
+def enter_fixture_folder():
+    # DocumentsUI on API 30 lays out grid tiles again as the restricted-root
+    # notice appears. Use list mode and only interact with a current file row.
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        tree = screen()
+        if tree.find(".//node[@text='Nested']") is not None:
+            return
+        list_mode = tree.find(".//node[@content-desc='List view']")
+        row = tree.find(".//node[@resource-id='android:id/title'][@text='Duplete-folder-ci']")
+        if list_mode is not None:
+            tap_element(list_mode)
+        elif row is not None:
+            tap_element(row)
+        time.sleep(0.4)
+    raise AssertionError(f"Folder did not open: {ET.tostring(tree, encoding='unicode')}")
 
 
 def test_document_sources(indexed_file):
@@ -64,8 +87,7 @@ def test_document_sources(indexed_file):
     launch()
     tap(text="Sources")
     tap(text="Add folder")
-    tap(text="Duplete-folder-ci")
-    node(text="Nested")
+    enter_fixture_folder()
     tap(text="Use this folder")
     tap(text="Allow")
     node(text="2 audio files")
