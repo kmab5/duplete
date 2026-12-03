@@ -53,23 +53,29 @@ def launch():
     adb("shell", "am", "start", "-W", "-n", APP + "/.MainActivity")
 
 
-def enter_fixture_folder():
-    # DocumentsUI on API 30 lays out grid tiles again as the restricted-root
-    # notice appears. Use list mode and only interact with a current file row.
+def open_picker_item(title, api):
+    if api > 30:
+        tap(text=title)
+        return
+
+    # Android 11 DocumentsUI filters the tool type on document-row gestures.
+    # Its focusable rows also support hardware keyboard activation. Navigate
+    # the real picker and verify the focused title before pressing Enter.
+    node(text=title)
+    adb("shell", "input", "keyevent", "KEYCODE_TAB")
     deadline = time.monotonic() + 45
     while time.monotonic() < deadline:
         tree = screen()
-        if tree.find(".//node[@text='Nested']") is not None:
-            return
-        list_mode = tree.find(".//node[@content-desc='List view']")
-        row = tree.find(".//node[@resource-id='android:id/title'][@text='Duplete-folder-ci']")
-        if list_mode is not None:
-            tap_element(list_mode)
-        elif row is not None:
-            tap_element(row)
-        time.sleep(0.4)
-    raise AssertionError(f"Folder did not open: {ET.tostring(tree, encoding='unicode')}")
-
+        focused = tree.find(".//node[@focused='true']")
+        if focused is not None and focused.get("resource-id", "").endswith(":id/item_root"):
+            if focused.find(f".//node[@text='{title}']") is not None:
+                adb("shell", "input", "keyevent", "KEYCODE_ENTER")
+                return
+            key = "KEYCODE_DPAD_DOWN"
+        else:
+            key = "KEYCODE_TAB"
+        adb("shell", "input", "keyevent", key)
+    raise AssertionError(f"Could not focus {title}: {ET.tostring(tree, encoding='unicode')}")
 
 def test_document_sources(indexed_file):
     # Two real copies under a hidden-from-MediaStore tree. The directly picked
@@ -87,13 +93,14 @@ def test_document_sources(indexed_file):
     launch()
     tap(text="Sources")
     tap(text="Add folder")
-    enter_fixture_folder()
+    open_picker_item("Duplete-folder-ci", api)
+    node(text="Nested")
     tap(text="Use this folder")
     tap(text="Allow")
     node(text="2 audio files")
     tap(text="Sources")
     tap(text="Add files")
-    tap(text="Track.wav")
+    open_picker_item("Track.wav", api)
     node(text="2 selected sources")
     node(text="2 audio files")
     adb("shell", "am", "force-stop", APP)
