@@ -51,6 +51,16 @@ android {
     }
 }
 kotlin { jvmToolchain(17) }
+
+// Local phone handoff. Keep previously tested versions available in the workspace.
+tasks.register<Copy>("phoneApk") {
+    dependsOn("assembleRelease")
+    val version = android.defaultConfig.versionName
+    from(layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
+    into(rootProject.projectDir)
+    rename { "Duplete-v$version.apk" }
+}
+
 dependencies {
     testImplementation("junit:junit:4.13.2")
     implementation(platform("androidx.compose:compose-bom:2025.10.00"))
