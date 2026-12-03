@@ -54,7 +54,7 @@ def main():
 
     filename = "Duplete-ci-tone.wav"
     directory = "Music/Duplete/"
-    remote = "/sdcard/" + directory + filename
+    remote = "/storage/emulated/0/" + directory + filename
     with tempfile.TemporaryDirectory() as temp:
         fixture = Path(temp, filename)
         with wave.open(str(fixture), "wb") as audio:
@@ -62,11 +62,17 @@ def main():
             audio.writeframes(struct.pack("<h", 0) * 8000)
         adb("shell", "mkdir", "-p", "/sdcard/" + directory)
         adb("push", str(fixture), remote)
-    adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file://" + remote)
+    # Wait for the scanner to finish rather than racing its asynchronous broadcast.
+    adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_file", "--arg", remote)
     deadline = time.monotonic() + 45
-    while filename not in adb("shell", "content", "query", "--uri", "content://media/external/audio/media", "--projection", "_display_name"):
+    while True:
+        rows = adb("shell", "content", "query", "--uri", "content://media/external_primary/audio/media",
+                   "--projection", "_display_name:is_pending:_size")
+        if any(filename in row and "is_pending=0" in row and re.search(r"_size=[1-9]", row)
+               for row in rows.splitlines()):
+            break
         if time.monotonic() > deadline:
-            raise AssertionError("MediaStore did not index the WAV fixture")
+            raise AssertionError(f"MediaStore did not publish the WAV fixture: {rows}")
         time.sleep(1)
 
     for _ in range(2):
