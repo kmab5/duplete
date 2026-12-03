@@ -1,15 +1,17 @@
 package com.kmab.duplete
 
 import android.app.Application
-import android.content.ContentUris
-import android.provider.MediaStore
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+
+
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -28,69 +30,91 @@ data class AudioFile(
 sealed interface LibraryState {
     data object Ready : LibraryState
     data class Scanning(val found: Int) : LibraryState
-    data class Results(val files: List<AudioFile>) : LibraryState
+    data class Results(val files: List<AudioFile>, val unavailable: List<String>) : LibraryState
+    data object Cancelled : LibraryState
     data class Failed(val message: String) : LibraryState
 }
 
 class AudioLibrary(application: Application) : AndroidViewModel(application) {
+    private val resolver = application.contentResolver
+    private val preferences = application.getSharedPreferences("scan_sources", 0)
+    private fun savedSources() = preferences.all.mapNotNull { (key, value) ->
+        (value as? String)?.let { ScanSource(Uri.parse(key), it) }
+    }.sortedBy { it.label.lowercase() }
+
+    private val mutableSources = MutableStateFlow(savedSources())
+    val sources = mutableSources.asStateFlow()
     private val mutableState = MutableStateFlow<LibraryState>(LibraryState.Ready)
     val state = mutableState.asStateFlow()
     private var job: Job? = null
 
+    fun add(uris: List<Uri>, device: Boolean) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val rejected = mutableListOf<String>()
+            for (uri in uris.distinct()) {
+                val label = withContext(Dispatchers.IO) {
+                    try {
+                        resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    } catch (_: SecurityException) {
+                        return@withContext null
+                    }
+                    val tree = DocumentsContract.isTreeUri(uri)
+                    val id = if (tree) DocumentsContract.getTreeDocumentId(uri) else uri.lastPathSegment.orEmpty()
+                    val root = if (tree) DocumentsContract.buildDocumentUriUsingTree(uri, id) else uri
+                    val fallback = id.substringAfterLast(':').substringAfterLast('/').ifBlank { "Selected location" }
+                    try {
+                        resolver.query(root, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                            if (it.moveToFirst()) it.getString(0) else null
+                        } ?: fallback
+                    } catch (_: RuntimeException) { fallback }
+                }
+                if (label == null) rejected += uri.lastPathSegment.orEmpty()
+                else preferences.edit().putString(uri.toString(), label).apply()
+            }
+            mutableSources.value = savedSources()
+            forgetResults()
+            if (rejected.isEmpty()) scan(device)
+            else mutableState.value = LibraryState.Failed("Android could not retain access to " + rejected.joinToString() + ". Choose the source again.")
+        }
+    }
+
+    fun remove(source: ScanSource, device: Boolean) {
+        try {
+            resolver.releasePersistableUriPermission(source.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: SecurityException) { /* The grant may have already been revoked. */ }
+        preferences.edit().remove(source.uri.toString()).apply()
+        mutableSources.value = savedSources()
+        forgetResults()
+        if (device || sources.value.isNotEmpty()) scan(device)
+    }
+
     fun forgetResults() {
         job?.cancel()
+        job = null
         mutableState.value = LibraryState.Ready
     }
 
-    fun scan() {
+    fun cancel() {
+        forgetResults()
+        mutableState.value = LibraryState.Cancelled
+    }
+
+    fun scan(device: Boolean) {
         if (job?.isActive == true) return
+        val selected = sources.value
         mutableState.value = LibraryState.Scanning(0)
         job = viewModelScope.launch {
             try {
-                val files = withContext(Dispatchers.IO) { readLibrary() }
-                mutableState.value = LibraryState.Results(files)
+                val scanner = LibraryScanner(getApplication()) { found ->
+                    withContext(Dispatchers.Main.immediate) { mutableState.value = LibraryState.Scanning(found) }
+                }
+                mutableState.value = withContext(Dispatchers.IO) { scanner.read(device, selected) }
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: SecurityException) {
-                mutableState.value = LibraryState.Failed("Audio access changed. Check the permission and try again.")
             } catch (error: Exception) {
                 mutableState.value = LibraryState.Failed("Android couldn’t finish reading the audio library. Try scanning again.")
             }
         }
-    }
-
-    private suspend fun readLibrary(): List<AudioFile> {
-        val context = getApplication<Application>()
-        val columns = arrayOf(
-            MediaStore.Audio.Media._ID,
-            MediaStore.Audio.Media.DISPLAY_NAME,
-            MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.RELATIVE_PATH,
-        )
-        val files = mutableListOf<AudioFile>()
-        for (volume in MediaStore.getExternalVolumeNames(context).sorted()) {
-            currentCoroutineContext().ensureActive()
-            val uri = MediaStore.Audio.Media.getContentUri(volume)
-            val cursor = checkNotNull(context.contentResolver.query(uri, columns, null, null, null))
-            cursor.use {
-                while (it.moveToNext()) {
-                    currentCoroutineContext().ensureActive()
-                    val filename = it.getString(1).orEmpty()
-                    val artist = it.getString(3)?.takeUnless { value -> value.isBlank() || value == MediaStore.UNKNOWN_STRING }
-                    files += AudioFile(
-                        id = ContentUris.withAppendedId(uri, it.getLong(0)).toString(),
-                        tagTitle = it.getString(2),
-                        filename = filename,
-                        folder = it.getString(4).orEmpty(),
-                        artist = artist,
-                    )
-                    if (files.size % 100 == 0) {
-                        withContext(Dispatchers.Main.immediate) { mutableState.value = LibraryState.Scanning(files.size) }
-                    }
-                }
-            }
-        }
-        return files.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, AudioFile::title).thenBy(AudioFile::id))
     }
 }

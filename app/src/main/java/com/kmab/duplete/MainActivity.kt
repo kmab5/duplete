@@ -28,7 +28,18 @@ class MainActivity : ComponentActivity() {
     private val requestAudio = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         getPreferences(MODE_PRIVATE).edit().putBoolean("requestedAudio", true).apply()
         refreshPermission()
-        if (allowed) library.scan()
+        if (allowed) library.scan(true)
+    }
+    private val chooseFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let { library.add(listOf(it), granted) }
+    }
+    private val chooseFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        library.add(uris, granted)
+    }
+
+    private fun requestDeviceAccess() {
+        if (settingsNeeded) startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        else requestAudio.launch(permission)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,13 +51,15 @@ class MainActivity : ComponentActivity() {
         refreshPermission()
         setContent {
             val state by library.state.collectAsState()
-            LibraryScreen(state, granted, denied, settingsNeeded) {
-                when {
-                    granted -> library.scan()
-                    settingsNeeded -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-                    else -> requestAudio.launch(permission)
-                }
-            }
+            val sources by library.sources.collectAsState()
+            LibraryScreen(state, granted, denied, settingsNeeded, sources,
+                onAction = { if (granted || sources.isNotEmpty()) library.scan(granted) else requestDeviceAccess() },
+                onCancel = library::cancel,
+                onFolder = { chooseFolder.launch(null) },
+                onFiles = { chooseFiles.launch(arrayOf("*/*")) },
+                onRemove = { library.remove(it, granted) },
+                onPermission = ::requestDeviceAccess,
+            )
         }
     }
 
@@ -56,9 +69,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshPermission() {
+        val previouslyGranted = granted
         granted = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
         denied = !granted && getPreferences(MODE_PRIVATE).getBoolean("requestedAudio", false)
         settingsNeeded = denied && !shouldShowRequestPermissionRationale(permission)
-        if (!granted) library.forgetResults()
+        if (previouslyGranted && !granted) library.forgetResults()
     }
 }
