@@ -15,7 +15,11 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 
 data class ScanSource(val uri: Uri, val label: String)
 
-internal class LibraryScanner(private val context: Context, private val progress: suspend (Int) -> Unit) {
+internal class LibraryScanner(
+    private val context: Context,
+    private val nestedFolders: Boolean,
+    private val progress: suspend (Int) -> Unit,
+) {
     private val index = ScanIndex()
     private val unavailable = linkedSetOf<String>()
     private val visited = hashSetOf<Pair<String?, String>>()
@@ -84,7 +88,7 @@ internal class LibraryScanner(private val context: Context, private val progress
                         val name = cursor.getString(1).orEmpty()
                         val mime = cursor.getString(2)
                         if (mime == Document.MIME_TYPE_DIR) {
-                            enqueue(ScanDirectory(id, directory.path + name + "/"))
+                            if (nestedFolders) enqueue(ScanDirectory(id, directory.path + name + "/"))
                         } else if (isAudioDocument(name, mime)) {
                             addDocument(DocumentsContract.buildDocumentUriUsingTree(tree, id), id, name, directory.path)
                         }

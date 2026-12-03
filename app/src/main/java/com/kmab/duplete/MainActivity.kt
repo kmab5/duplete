@@ -63,7 +63,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by library.state.collectAsState()
             val sources by library.sources.collectAsState()
-            LibraryScreen(state, granted, denied, settingsNeeded, sources,
+            val settings by library.settings.collectAsState()
+            LibraryScreen(state, granted, denied, settingsNeeded, sources, settings,
+                onConfigure = { library.configure(it, granted) },
                 onAction = { if (granted || sources.isNotEmpty()) library.scan(granted) else requestDeviceAccess() },
                 onCancel = library::cancel,
                 onFolder = { chooseFolder.launch(pickerLocation()) },

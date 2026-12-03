@@ -27,7 +27,7 @@ data class AudioFile(
 
 sealed interface LibraryState {
     data object Ready : LibraryState
-    data class Scanning(val found: Int) : LibraryState
+    data class Scanning(val found: Int, val previous: Results?) : LibraryState
     data class Results(val files: List<AudioFile>, val unavailable: List<String>) : LibraryState
     data object Cancelled : LibraryState
     data class Failed(val message: String) : LibraryState
@@ -36,6 +36,21 @@ sealed interface LibraryState {
 class AudioLibrary(application: Application) : AndroidViewModel(application) {
     private val resolver = application.contentResolver
     private val preferences = application.getSharedPreferences("scan_sources", 0)
+    private val options = application.getSharedPreferences("library_settings", 0)
+    private val mutableSettings = MutableStateFlow(LibrarySettings.read(options))
+    val settings = mutableSettings.asStateFlow()
+
+    fun configure(next: LibrarySettings, device: Boolean) {
+        val old = settings.value
+        next.save(options)
+        mutableSettings.value = next
+        if (old.deviceAudio != next.deviceAudio || old.nestedFolders != next.nestedFolders) sourcesChanged(device)
+    }
+
+    private fun sourcesChanged(device: Boolean) {
+        forgetResults()
+        if (settings.value.autoScan && (device && settings.value.deviceAudio || sources.value.isNotEmpty())) scan(device)
+    }
     private fun savedSources() = preferences.all.mapNotNull { (key, value) ->
         (value as? String)?.let { ScanSource(Uri.parse(key), it) }
     }.sortedBy { it.label.lowercase() }
@@ -71,9 +86,11 @@ class AudioLibrary(application: Application) : AndroidViewModel(application) {
                 else preferences.edit().putString(uri.toString(), label).apply()
             }
             mutableSources.value = savedSources()
-            forgetResults()
-            if (rejected.isEmpty()) scan(device)
-            else mutableState.value = LibraryState.Failed("Android could not retain access to " + rejected.joinToString() + ". Choose the source again.")
+            sourcesChanged(device)
+            if (rejected.isNotEmpty()) {
+                forgetResults()
+                mutableState.value = LibraryState.Failed("Android could not retain access to " + rejected.joinToString() + ". Choose the source again.")
+            }
         }
     }
 
@@ -83,8 +100,7 @@ class AudioLibrary(application: Application) : AndroidViewModel(application) {
         } catch (_: SecurityException) { /* The grant may have already been revoked. */ }
         preferences.edit().remove(source.uri.toString()).apply()
         mutableSources.value = savedSources()
-        forgetResults()
-        if (device || sources.value.isNotEmpty()) scan(device)
+        sourcesChanged(device)
     }
 
     fun forgetResults() {
@@ -94,20 +110,23 @@ class AudioLibrary(application: Application) : AndroidViewModel(application) {
     }
 
     fun cancel() {
+        val previous = (state.value as? LibraryState.Scanning)?.previous
         forgetResults()
-        mutableState.value = LibraryState.Cancelled
+        mutableState.value = previous ?: LibraryState.Cancelled
     }
 
     fun scan(device: Boolean) {
         if (job?.isActive == true) return
         val selected = sources.value
-        mutableState.value = LibraryState.Scanning(0)
+        val config = settings.value
+        val previous = state.value as? LibraryState.Results
+        mutableState.value = LibraryState.Scanning(0, previous)
         job = viewModelScope.launch {
             try {
-                val scanner = LibraryScanner(getApplication()) { found ->
-                    withContext(Dispatchers.Main.immediate) { mutableState.value = LibraryState.Scanning(found) }
+                val scanner = LibraryScanner(getApplication(), config.nestedFolders) { found ->
+                    withContext(Dispatchers.Main.immediate) { mutableState.value = LibraryState.Scanning(found, previous) }
                 }
-                mutableState.value = withContext(Dispatchers.IO) { scanner.read(device, selected) }
+                mutableState.value = withContext(Dispatchers.IO) { scanner.read(device && config.deviceAudio, selected) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
