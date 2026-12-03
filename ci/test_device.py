@@ -16,7 +16,7 @@ def adb(*args):
     return subprocess.check_output(["adb", *args], text=True, timeout=45)
 
 
-def node(*, text=None, resource=None):
+def node(*, text=None, resource=None, description=None):
     deadline = time.monotonic() + 45
     tree = ET.Element("hierarchy")
     while time.monotonic() < deadline:
@@ -31,6 +31,8 @@ def node(*, text=None, resource=None):
             if text is not None and element.get("text", "").casefold() == text.casefold():
                 return element
             if resource and element.get("resource-id", "").endswith(":id/" + resource):
+                return element
+            if description and element.get("content-desc") == description:
                 return element
         time.sleep(0.4)
     raise AssertionError(f"Missing {text or resource!r}. Last screen: {ET.tostring(tree, encoding='unicode')}")
@@ -78,6 +80,15 @@ def test_document_sources(indexed_file):
     node(text="2 audio files")
     node(text="2 selected sources")
     print("Passed folder recursion, folder/file overlap, distinct copies and persisted grants without audio permission.")
+    tap(description="Settings")
+    tap(text="Include subfolders of selected folders")
+    tap(text="Done")
+    node(text="1 audio file")
+    adb("shell", "am", "force-stop", APP)
+    launch()
+    tap(text="Scan sources")
+    node(text="1 audio file")
+    print("Passed persisted scan settings and non-recursive folder scan.")
 
 
 def main():
