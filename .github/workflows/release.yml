@@ -1,0 +1,55 @@
+name: Release Android APK
+on:
+  push:
+    tags: ['v*.*.*-*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check version and approved revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor HEAD origin/main
+          base=$(sed -n 's/^duplete\.version=//p' gradle.properties)
+          iteration=$(git rev-list --count --first-parent HEAD)
+          [[ "$GITHUB_REF_NAME" == "v$base-$iteration" ]]
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test and build signed universal APK
+        env:
+          DUPLETE_KEYSTORE_BASE64: ${{ secrets.DUPLETE_KEYSTORE_BASE64 }}
+          DUPLETE_PASSWORD: ${{ secrets.DUPLETE_PASSWORD }}
+          DUPLETE_KEYSTORE: ${{ runner.temp }}/duplete.p12
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$DUPLETE_KEYSTORE"' EXIT
+          printf '%s' "$DUPLETE_KEYSTORE_BASE64" | base64 --decode > "$DUPLETE_KEYSTORE"
+          ./gradlew :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+      - name: Verify release artifact
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-release.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          expected=ef51a0d58b4e595fc61030065ce45c3d746e3ed1f610d3fe8944ea3b8c16c3db
+          "$tools/apksigner" verify --print-certs "$apk" | grep -Fx "Signer #1 certificate SHA-256 digest: $expected"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging"
+          grep -F "package: name='com.kmab.duplete' versionCode='${GITHUB_REF_NAME##*-}' versionName='${GITHUB_REF_NAME#v}'" "$RUNNER_TEMP/badging"
+          cp "$apk" "Duplete-$GITHUB_REF_NAME.apk"
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "Duplete-$GITHUB_REF_NAME.apk" --verify-tag --generate-notes
