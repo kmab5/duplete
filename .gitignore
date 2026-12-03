@@ -2,3 +2,14 @@
 build/
 plans/
 
+.gradle/
+.kotlin/
+.idea/
+local.properties
+*.iml
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+*.log

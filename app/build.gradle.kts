@@ -1,0 +1,60 @@
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val iteration = providers.exec {
+    workingDir(rootProject.projectDir)
+    commandLine("git", "rev-list", "--count", "--first-parent", "HEAD")
+}.standardOutput.asText.get().trim().toInt()
+
+val signingDirectory = File(System.getProperty("user.home"), ".duplete")
+val credentials = Properties().apply {
+    signingDirectory.resolve("signing.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+}
+fun credential(name: String) = providers.environmentVariable(name).orNull ?: credentials.getProperty(name)
+
+android {
+    namespace = "com.kmab.duplete"
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
+    defaultConfig {
+        applicationId = "com.kmab.duplete"
+        minSdk = 30
+        targetSdk = 36
+        versionCode = iteration
+        versionName = "${providers.gradleProperty("duplete.version").get()}-$iteration"
+    }
+    buildFeatures { compose = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    signingConfigs {
+        create("distribution") {
+            storeFile = credential("DUPLETE_KEYSTORE")?.let(::File) ?: signingDirectory.resolve("duplete.p12")
+            storePassword = credential("DUPLETE_PASSWORD")
+            keyAlias = "duplete"
+            keyPassword = storePassword
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("distribution")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+    }
+}
+kotlin { jvmToolchain(17) }
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    implementation(platform("androidx.compose:compose-bom:2025.10.00"))
+    implementation("androidx.activity:activity-compose:1.11.0")
+    implementation("androidx.compose.material3:material3:1.4.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")
+}
