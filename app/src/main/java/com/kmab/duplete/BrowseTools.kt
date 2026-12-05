@@ -22,7 +22,7 @@ internal fun AudioFile.comparisonFields(): Map<String, String> = buildMap {
     name.artist?.let { put("Artist", it) }
     tags["Duration (ms)"]?.toLongOrNull()?.let { val seconds = it / 1000; put("Duration", "%d:%02d".format(seconds / 60, seconds % 60)) }
     tags["Bitrate (bps)"]?.toLongOrNull()?.let { put("Bitrate", "${it / 1000} kb/s") }
-    size?.let { put("Size", "%,d bytes".format(it)) }
+    this@comparisonFields.size?.let { put("Size", "%,d bytes".format(it)) }
     put("Location", folder)
     put("Source", source)
     putAll(tags.filterKeys { it !in setOf("Duration (ms)", "Bitrate (bps)", "Artist", "Title") })

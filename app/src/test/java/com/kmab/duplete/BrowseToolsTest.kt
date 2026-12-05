@@ -17,6 +17,11 @@ class BrowseToolsTest {
         assertEquals(0, BrowsePage(0, 2).index)
     }
 
+    @Test fun comparisonUsesFileBytesAndOmitsAnUnknownSize() {
+        assertEquals("128 bytes", audio.copy(size = 128).comparisonFields()["Size"])
+        assertFalse(audio.comparisonFields().containsKey("Size"))
+    }
+
     @Test fun comparisonExplainsTheSelectedPairAndFormatsDurations() {
         assertEquals("1:02", audio.comparisonFields()["Duration"])
         val other = AudioFile("b", "Unrelated", "other.ogg", "Music/", "Elsewhere")
