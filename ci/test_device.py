@@ -113,7 +113,6 @@ def test_document_sources(indexed_file):
     node(text="2 audio files")
     adb("shell", "am", "force-stop", APP)
     launch()
-    tap(text="Scan sources")
     node(text="2 audio files")
     node(text="2 selected sources")
     print("Passed folder recursion, folder/file overlap, distinct copies and persisted grants without audio permission.")
@@ -122,10 +121,10 @@ def test_document_sources(indexed_file):
     tap(text="Done")
     node(text="1 audio file")
     adb("shell", "am", "force-stop", APP)
+    adb("install", "-r", "test-apk/app-debug.apk")
     launch()
-    tap(text="Scan sources")
     node(text="1 audio file")
-    print("Passed persisted scan settings and non-recursive folder scan.")
+    print("Passed library restoration after process death and in-place APK replacement.")
 
 
 def main():

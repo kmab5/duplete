@@ -2,6 +2,7 @@ package com.kmab.duplete
 
 import android.app.Application
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
@@ -18,7 +19,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
+import java.io.File
+import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -42,7 +47,7 @@ data class AudioFile(
 sealed interface LibraryState {
     data object Ready : LibraryState
     data class Scanning(val found: Int, val previous: Results?, val phase: String = "Discovering files", val total: Int? = null) : LibraryState
-    data class Results(val files: List<AudioFile>, val unavailable: List<String>) : LibraryState
+    data class Results(val files: List<AudioFile>, val unavailable: List<String>, val notice: String? = null, val completedAt: Long? = null) : LibraryState
     data object Cancelled : LibraryState
     data class Failed(val message: String) : LibraryState
 }
@@ -62,8 +67,14 @@ class AudioLibrary(application: Application) : AndroidViewModel(application) {
     }
 
     private fun sourcesChanged(device: Boolean) {
-        forgetResults()
-        if (settings.value.autoScan && (device && settings.value.deviceAudio || sources.value.isNotEmpty())) scan(device)
+        job?.cancel()
+        job = null
+        accessJob?.cancel()
+        scope = null
+        options.edit().putString("scopeRevision", UUID.randomUUID().toString()).apply()
+        mutableState.value = LibraryState.Ready
+        refreshAccess()
+        if (settings.value.autoScan && (device && settings.value.deviceAudio || sources.value.isNotEmpty())) scan()
     }
     private fun savedSources() = preferences.all.mapNotNull { (key, value) ->
         (value as? String)?.let { ScanSource(Uri.parse(key), it) }
@@ -114,7 +125,50 @@ class AudioLibrary(application: Application) : AndroidViewModel(application) {
         editor.apply()
         mutableOverrides.value = rules
     }
+    private val snapshot = LibrarySnapshot(File(application.noBackupFilesDir, "library.snapshot"))
+    private var scope: SnapshotScope? = null
     private var job: Job? = null
+    private var accessJob: Job? = null
+
+    private suspend fun scanScope(): SnapshotScope {
+        val revision = options.getString("scopeRevision", "").orEmpty()
+        val config = settings.value
+        val selected = sources.value
+        return withContext(Dispatchers.IO) {
+            val device = getApplication<Application>().checkSelfPermission(audioPermission) == PackageManager.PERMISSION_GRANTED
+            val grants = resolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri }.toSet()
+            SnapshotScope(revision, device && config.deviceAudio, config.nestedFolders,
+                selected.associate { it.uri.toString() to (it.uri in grants) })
+        }
+    }
+
+    fun refreshAccess() {
+        accessJob?.cancel()
+        accessJob = viewModelScope.launch {
+            val actual = try {
+                scanScope()
+            } catch (_: SecurityException) {
+                job?.cancel()
+                job = null
+                scope = null
+                mutableState.value = LibraryState.Failed("Android couldn’t verify access to the library. Try again.")
+                return@launch
+            }
+            if (scope == actual) return@launch
+            if (mutableState.value is LibraryState.Scanning) {
+                job?.cancel()
+                job = null
+            }
+            scope = null
+            mutableState.value = LibraryState.Ready
+            val restored = withContext(Dispatchers.IO) {
+                val context = currentCoroutineContext()
+                snapshot.read(actual) { context.ensureActive() }
+            }
+            scope = actual
+            mutableState.value = restored ?: LibraryState.Ready
+        }
+    }
 
     fun add(uris: List<Uri>, device: Boolean) {
         if (uris.isEmpty()) return
@@ -140,11 +194,21 @@ class AudioLibrary(application: Application) : AndroidViewModel(application) {
                 if (label == null) rejected += uri.lastPathSegment.orEmpty()
                 else preferences.edit().putString(uri.toString(), label).apply()
             }
-            mutableSources.value = savedSources()
-            sourcesChanged(device)
+            val updated = savedSources()
+            if (updated != mutableSources.value) {
+                mutableSources.value = updated
+                sourcesChanged(device)
+            } else if (uris.size > rejected.size) {
+                // Re-selecting the same URI can renew a revoked grant.
+                if (settings.value.autoScan) scan() else refreshAccess()
+            }
             if (rejected.isNotEmpty()) {
-                forgetResults()
-                mutableState.value = LibraryState.Failed("Android could not retain access to " + rejected.joinToString() + ". Choose the source again.")
+                accessJob?.join()
+                job?.join()
+                val message = "Android could not retain access to " + rejected.joinToString() + ". Choose the source again."
+                val previous = state.value as? LibraryState.Results
+                if (previous != null) mutableState.value = previous.copy(notice = message)
+                else if (state.value !is LibraryState.Scanning) mutableState.value = LibraryState.Failed(message)
             }
         }
     }
@@ -158,34 +222,56 @@ class AudioLibrary(application: Application) : AndroidViewModel(application) {
         sourcesChanged(device)
     }
 
-    fun forgetResults() {
+    fun cancel() {
+        val scanning = state.value as? LibraryState.Scanning ?: return
         job?.cancel()
         job = null
-        mutableState.value = LibraryState.Ready
+        mutableState.value = scanning.previous ?: LibraryState.Cancelled
     }
 
-    fun cancel() {
-        val previous = (state.value as? LibraryState.Scanning)?.previous
-        forgetResults()
-        mutableState.value = previous ?: LibraryState.Cancelled
-    }
-
-    fun scan(device: Boolean) {
+    fun scan() {
         if (job?.isActive == true) return
-        val selected = sources.value
-        val config = settings.value
-        val previous = state.value as? LibraryState.Results
-        mutableState.value = LibraryState.Scanning(0, previous)
+        refreshAccess()
         job = viewModelScope.launch {
+            // A lifecycle resume can replace the permission check while a scan is waiting.
+            do {
+                val checking = accessJob
+                checking?.join()
+            } while (checking !== accessJob)
+            val activeScope = scope ?: return@launch
+            val selected = sources.value
+            val previous = state.value as? LibraryState.Results
+            mutableState.value = LibraryState.Scanning(0, previous)
             try {
-                val scanner = LibraryScanner(getApplication(), config.nestedFolders, previous?.files.orEmpty()) { found, phase, total ->
+                val scanner = LibraryScanner(getApplication(), activeScope.nested, previous?.files.orEmpty()) { found, phase, total ->
                     withContext(Dispatchers.Main.immediate) { mutableState.value = LibraryState.Scanning(found, previous, phase, total) }
                 }
-                mutableState.value = withContext(Dispatchers.IO) { scanner.read(device && config.deviceAudio, selected) }
+                val scanned = withContext(Dispatchers.IO) { scanner.read(activeScope.device, selected) }.copy(completedAt = System.currentTimeMillis())
+                if (scanScope() != activeScope) {
+                    refreshAccess()
+                    return@launch
+                }
+                if (previous != null && scanned.unavailable.isNotEmpty() && previous.files.isNotEmpty() &&
+                    (previous.unavailable.isEmpty() || scanned.files.size < previous.files.size)) {
+                    mutableState.value = previous.copy(notice =
+                        "Showing your previous scan. Couldn’t read " + scanned.unavailable.joinToString() + ".")
+                    return@launch
+                }
+                val result = withContext(Dispatchers.IO) {
+                    val context = currentCoroutineContext()
+                    try {
+                        snapshot.write(activeScope, scanned) { context.ensureActive() }
+                        scanned
+                    } catch (_: IOException) {
+                        scanned.copy(notice = "Scan complete. Android couldn’t save this library for the next launch.")
+                    }
+                }
+                mutableState.value = result
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: Exception) {
-                mutableState.value = LibraryState.Failed("Android couldn’t finish reading the audio library. Try scanning again.")
+            } catch (_: Exception) {
+                val message = "Android couldn’t finish reading the audio library. Try scanning again."
+                mutableState.value = previous?.copy(notice = message) ?: LibraryState.Failed(message)
             }
         }
     }
