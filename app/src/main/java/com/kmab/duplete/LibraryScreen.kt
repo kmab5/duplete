@@ -50,7 +50,7 @@ fun LibraryScreen(
         else -> emptyList()
     }
     val visible = remember(files, settings.order, settings.descending) { settings.arrange(files) }
-    MaterialTheme(colorScheme = darkColorScheme(primary = lavender, background = ink, surface = panel)) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = lavender, onPrimary = ink, background = ink, onBackground = paper, surface = panel, onSurface = paper, onSurfaceVariant = quiet, secondaryContainer = lavender, onSecondaryContainer = ink, outline = quiet)) {
         if (showSettings) SettingsDialog(settings, onConfigure) { showSettings = false }
         if (showSources) {
             AlertDialog(
@@ -83,10 +83,10 @@ fun LibraryScreen(
                             }
                         }
                         Spacer(Modifier.height(12.dp))
-                        OutlinedButton(onClick = { showSources = false; onFolder() }, modifier = Modifier.fillMaxWidth()) {
+                        Button(onClick = { showSources = false; onFolder() }, modifier = Modifier.fillMaxWidth()) {
                             ActionIcon(R.drawable.ic_folder); Spacer(Modifier.width(8.dp)); Text("Add folder")
                         }
-                        TextButton(onClick = { showSources = false; onFiles() }, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { showSources = false; onFiles() }, modifier = Modifier.fillMaxWidth()) {
                             ActionIcon(R.drawable.ic_file); Spacer(Modifier.width(8.dp)); Text("Add files")
                         }
                     }
@@ -94,7 +94,8 @@ fun LibraryScreen(
                 confirmButton = { TextButton(onClick = { showSources = false }) { Text("Done") } },
             )
         }
-        Box(Modifier.fillMaxSize().background(ink).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+        Surface(color = ink, contentColor = paper) {
+        Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 22.dp, vertical = 24.dp),
@@ -111,7 +112,7 @@ fun LibraryScreen(
                         IconButton(onClick = { showSettings = true }) { ActionIcon(R.drawable.ic_settings, "Settings") }
                     }
                     Spacer(Modifier.height(20.dp))
-                    Text("audio library", color = paper, fontSize = 40.sp, lineHeight = 44.sp,
+                    Text("audio library", color = paper, fontSize = 32.sp, lineHeight = 36.sp,
                         fontWeight = FontWeight.SemiBold, letterSpacing = (-1.5).sp)
                     Spacer(Modifier.height(20.dp))
                     ScanPanel(state, canScan, denied, settingsNeeded, sources.size, device, settings.deviceAudio,
@@ -149,6 +150,7 @@ fun LibraryScreen(
                 }
             }
         }
+        }
     }
 }
 
@@ -182,7 +184,7 @@ private fun ScanPanel(
         state is LibraryState.Results -> "Scan complete · Android media library"
         else -> "Scan the audio files indexed by Android on this device."
     }
-    Column(Modifier.fillMaxWidth().background(panel, RoundedCornerShape(20.dp)).animateContentSize().padding(22.dp)) {
+    Column(Modifier.fillMaxWidth().background(panel, RoundedCornerShape(16.dp)).animateContentSize().padding(16.dp)) {
         AnimatedContent(title, label = "scan status") {
             Text(it, color = paper, fontSize = 25.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium)
         }
