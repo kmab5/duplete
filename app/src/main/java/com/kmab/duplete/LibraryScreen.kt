@@ -60,7 +60,11 @@ fun LibraryScreen(
         else -> emptyList()
     }
     val visible = remember(files, settings.order, settings.descending) { settings.arrange(files) }
-    MaterialTheme(colorScheme = darkColorScheme(primary = lavender, onPrimary = ink, background = ink, onBackground = paper, surface = panel, onSurface = paper, onSurfaceVariant = quiet, secondaryContainer = lavender, onSecondaryContainer = ink, outline = quiet)) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = lavender, onPrimary = ink, background = ink,
+        onBackground = paper, surface = panel, onSurface = paper, onSurfaceVariant = quiet,
+        surfaceContainer = panel, surfaceContainerHigh = Color(0xFF302B35),
+        secondaryContainer = Color(0xFF493951), onSecondaryContainer = paper,
+        outline = Color(0xFF918496), outlineVariant = Color(0xFF3C3540))) {
         if (showSettings) SettingsDialog(settings, onConfigure) { showSettings = false }
         val openGroup = groups.firstOrNull { group -> group.files.any { it.identity == groupId } }
         val groupScreen = androidx.compose.runtime.key(groupId) { rememberSaveableStateHolder() }
@@ -128,7 +132,8 @@ fun LibraryScreen(
         }
         Surface(color = ink, contentColor = paper) {
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-                val wide = maxWidth > 600.dp && maxHeight < 540.dp
+                val wide = maxWidth >= 640.dp
+                val gutter = if (wide) 24.dp else 16.dp
                 Row {
                     if (wide) NavigationRail(containerColor = panel) {
                         Destination.entries.forEach { tab ->
@@ -136,7 +141,7 @@ fun LibraryScreen(
                         }
                     }
                     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Row(Modifier.widthIn(max = 840.dp).fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp),
+                        Row(Modifier.widthIn(max = 920.dp).fillMaxWidth().heightIn(min = 56.dp).padding(start = gutter, end = gutter - 8.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             WaveMark()
                             Text(destination.title, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
@@ -146,30 +151,36 @@ fun LibraryScreen(
                             IconButton({ showSettings = true }) { ActionIcon(R.drawable.ic_settings, "Settings") }
                         }
                         HorizontalDivider(color = panel)
-                        Box(Modifier.weight(1f).widthIn(max = 840.dp).fillMaxWidth().padding(horizontal = 16.dp)) {
+                        Box(Modifier.weight(1f).widthIn(max = 920.dp).fillMaxWidth().padding(horizontal = gutter)) {
                             AnimatedContent(destination, label = "Library destination") { tab ->
                                 pages.SaveableStateProvider(tab.name) {
                                     if (tab == Destination.Library) {
-                                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 20.dp),
-                                            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                        val scan: @Composable () -> Unit = {
                                             ScanPanel(state, canScan, denied, settingsNeeded, sources.size, device, settings.deviceAudio,
                                                 onAction = { if (!settings.deviceAudio && sources.isEmpty()) showSources = true else onAction() },
                                                 onCancel = onCancel)
-                                            if (state is LibraryState.Results && state.unavailable.isNotEmpty()) Text("Couldn’t read: " + state.unavailable.joinToString())
-                                            Text("Browse library", style = MaterialTheme.typography.titleMedium)
-                                            listOf(Destination.Groups to groups.size, Destination.Audio to visible.size).forEach { (target, count) ->
-                                                ListItem(headlineContent = { Text(if (target == Destination.Groups) "Review song groups" else "Browse all audio") },
-                                                    supportingContent = { Text(if (target == Destination.Groups) "$count groups" else "$count tracks") },
-                                                    leadingContent = { ActionIcon(target.icon) }, trailingContent = { ActionIcon(R.drawable.ic_next) },
-                                                    modifier = Modifier.clickable { destination = target })
+                                            if (state is LibraryState.Results && state.unavailable.isNotEmpty()) {
+                                                Text("Couldn’t read: " + state.unavailable.joinToString(), Modifier.padding(top = 8.dp))
                                             }
+                                            if (state is LibraryState.Results) state.notice?.let {
+                                                Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                                            }
+                                        }
+                                        val browse: @Composable () -> Unit = { CollectionLinks(groups.size, visible.size) { destination = it } }
+                                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = if (wide) 16.dp else 20.dp),
+                                            verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                                            if (wide) Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                                                Column(Modifier.weight(1f)) { scan() }
+                                                Column(Modifier.weight(1f)) { browse() }
+                                            } else { scan(); browse() }
                                         }
                                     } else LibraryBrowse(tab == Destination.Groups, visible, groups, settings, { detailId = it.id },
                                         { groupId = it.files.first().identity })
                                 }
                             }
                         }
-                        if (!wide) NavigationBar(containerColor = panel, windowInsets = WindowInsets(0)) {
+                        if (!wide && WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) == 0)
+                            NavigationBar(containerColor = panel, windowInsets = WindowInsets(0)) {
                             Destination.entries.forEach { tab ->
                                 NavigationBarItem(destination == tab, { destination = tab }, { ActionIcon(tab.icon) }, label = { Text(tab.title) })
                             }
@@ -177,6 +188,24 @@ fun LibraryScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CollectionLinks(groups: Int, tracks: Int, open: (Destination) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Browse library", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 4.dp))
+        listOf(Destination.Groups to groups, Destination.Audio to tracks).forEach { (target, count) ->
+            Row(Modifier.fillMaxWidth().clickable { open(target) }.heightIn(min = 58.dp).padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ActionIcon(target.icon)
+                Text(if (target == Destination.Groups) "Review song groups" else "Browse all audio",
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Text("%,d".format(count), style = MaterialTheme.typography.labelLarge, color = quiet)
+                ActionIcon(R.drawable.ic_next)
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }
@@ -209,15 +238,22 @@ private fun ScanPanel(
         state is LibraryState.Cancelled -> "Start another scan when you’re ready."
         selected > 0 -> (if (device) "Device audio + " else "") + "$selected selected " + if (selected == 1) "source" else "sources"
         state is LibraryState.Results && state.files.isEmpty() -> "Android’s media index has no audio available. Add a song and scan again."
-        state is LibraryState.Results -> "Scan complete · Android media library"
+        state is LibraryState.Results -> "Device audio"
         else -> "Scan the audio files indexed by Android on this device."
     }
-    Column(Modifier.fillMaxWidth().background(panel, RoundedCornerShape(16.dp)).animateContentSize().padding(16.dp)) {
+    Column(Modifier.fillMaxWidth().background(panel, RoundedCornerShape(20.dp)).animateContentSize().padding(20.dp)) {
         AnimatedContent(title, label = "scan status") {
-            Text(it, color = paper, fontSize = 25.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium)
+            Text(it, color = paper, style = MaterialTheme.typography.headlineMedium, letterSpacing = (-0.6).sp, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(6.dp))
         Text(detail, color = quiet, style = MaterialTheme.typography.bodyMedium)
+        if (state is LibraryState.Results) state.completedAt?.let { time ->
+            val stamp = remember(time) {
+                java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+                    .format(java.util.Date(time))
+            }
+            Text("Last scan · $stamp", Modifier.padding(top = 4.dp), color = quiet, style = MaterialTheme.typography.bodySmall)
+        }
         Spacer(Modifier.height(18.dp))
         if (state is LibraryState.Scanning && canScan) {
             val bar = Modifier.fillMaxWidth().height(7.dp)

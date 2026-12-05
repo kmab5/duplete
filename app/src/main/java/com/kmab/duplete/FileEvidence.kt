@@ -5,43 +5,61 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun FileEvidence(file: AudioFile, edit: () -> Unit, reset: (() -> Unit)?, dismiss: () -> Unit) {
+    val identity = remember(file) {
+        buildMap {
+            put("Title identified from", file.name.origin)
+            file.name.artist?.let { put("Recognized artist", it) }
+            file.name.version?.let { put("Version", it) }
+        }
+    }
+    val location = remember(file) {
+        buildMap {
+            put("Filename", file.filename)
+            if (file.folder.isNotBlank()) put("Folder", file.folder)
+            put("Scan source", file.source)
+            file.size?.let { put("File size", "%,d bytes".format(it)) }
+        }
+    }
+    val tags = remember(file) {
+        buildMap {
+            file.tagTitle?.let { put("Original title", it) }
+            file.artist?.let { put("Original artist", it) }
+            putAll(file.tags.filterKeys { it != "Title" && it != "Artist" })
+        }
+    }
     ReviewPage(dismiss) {
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            IconButton(onClick = dismiss) { ActionIcon(R.drawable.ic_prev, "Back") }
-            Text("File details", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            TextButton(onClick = dismiss) { Text("Done") }
+        ReviewHeader("File details", dismiss) {
+            TextButton(edit) { Text("Group together") }
         }
-        HorizontalDivider()
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(file.title, style = MaterialTheme.typography.headlineMedium)
-            val values = buildMap {
-                put("Title identified from", file.name.origin)
-                file.name.artist?.let { put("Recognized artist", it) }
-                file.name.version?.let { put("Version", it) }
-                put("Filename", file.filename)
-                if (file.folder.isNotBlank()) put("Folder", file.folder)
-                put("Scan source", file.source)
-                file.size?.let { put("File size", "%,d bytes".format(it)) }
-                file.tagTitle?.let { put("Original title", it) }
-                file.artist?.let { put("Original artist", it) }
-                putAll(file.tags.filterKeys { it != "Title" && it != "Artist" })
-            }
-            values.forEach { (label, value) ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(label, Modifier.weight(.8f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(value, Modifier.weight(1.2f), style = MaterialTheme.typography.bodyMedium)
-                }
-                HorizontalDivider()
-            }
-            if (reset != null) TextButton(onClick = reset) { Text("Restore automatic grouping") }
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Text(file.title, style = MaterialTheme.typography.headlineSmall)
+            EvidenceSection("Identification", identity)
+            EvidenceSection("File information", location)
+            if (tags.isNotEmpty()) EvidenceSection("Embedded metadata", tags)
+            if (reset != null) OutlinedButton(onClick = reset) { Text("Restore automatic grouping") }
         }
-        Button(onClick = edit, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-            ActionIcon(R.drawable.ic_groups); Spacer(Modifier.width(8.dp)); Text("Group together")
+    }
+}
+
+@Composable
+private fun EvidenceSection(title: String, fields: Map<String, String>) {
+    Column {
+        ReviewSectionTitle(title)
+        Spacer(Modifier.height(4.dp))
+        fields.forEach { (label, value) ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(label, Modifier.weight(.85f), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(value, Modifier.weight(1.4f), style = MaterialTheme.typography.bodyMedium)
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }
