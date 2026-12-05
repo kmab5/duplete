@@ -10,8 +10,18 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun FileEvidence(file: AudioFile, edit: () -> Unit, reset: (() -> Unit)?, dismiss: () -> Unit) {
-    AlertDialog(onDismissRequest = dismiss, title = { Text(file.title) }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = dismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.safeDrawingPadding().fillMaxSize().padding(horizontal = 16.dp)) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                IconButton(onClick = dismiss) { ActionIcon(R.drawable.ic_prev, "Back") }
+                Text("File details", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick = dismiss) { Text("Done") }
+            }
+            HorizontalDivider()
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(file.title, style = MaterialTheme.typography.headlineMedium)
             val values = buildMap {
                 put("Title identified from", file.name.origin)
                 file.name.artist?.let { put("Recognized artist", it) }
@@ -25,13 +35,18 @@ internal fun FileEvidence(file: AudioFile, edit: () -> Unit, reset: (() -> Unit)
                 putAll(file.tags.filterKeys { it != "Title" && it != "Artist" })
             }
             values.forEach { (label, value) ->
-                Column {
-                    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    Text(value, style = MaterialTheme.typography.bodyMedium)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(label, Modifier.weight(.8f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(value, Modifier.weight(1.2f), style = MaterialTheme.typography.bodyMedium)
                 }
+                HorizontalDivider()
             }
             if (reset != null) TextButton(onClick = reset) { Text("Restore automatic grouping") }
         }
-    }, confirmButton = { Button(onClick = dismiss) { Text("Done") } },
-        dismissButton = { TextButton(onClick = edit) { Text("Group together") } })
+            Button(onClick = edit, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                ActionIcon(R.drawable.ic_groups); Spacer(Modifier.width(8.dp)); Text("Group together")
+            }
+        }
+        }
+    }
 }

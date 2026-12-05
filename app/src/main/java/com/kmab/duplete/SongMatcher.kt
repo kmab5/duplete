@@ -84,6 +84,14 @@ private fun evidence(a: Clues, b: Clues, relation: Link): String {
     return reasons.joinToString(" · ")
 }
 
+internal fun pairEvidence(first: AudioFile, second: AudioFile, manual: Boolean): String {
+    val a = Clues(first)
+    val b = Clues(second)
+    val relation = link(a, b)
+    if (relation != Link.NONE) return evidence(a, b, relation)
+    return if (manual) "Grouped by you" else "Linked through another version in this group"
+}
+
 private fun Clues.candidateKeys(): Set<String> = buildSet {
     if (title.isNotEmpty()) add("t:$title")
     if (alias.isNotEmpty()) add("t:$alias")

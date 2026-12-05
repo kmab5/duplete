@@ -29,21 +29,97 @@ internal fun GroupRow(group: SongGroup, open: () -> Unit) {
 @Composable
 internal fun GroupReview(group: SongGroup, inspect: (AudioFile) -> Unit, separate: (String) -> Unit,
                          edit: () -> Unit, dismiss: () -> Unit) {
-    AlertDialog(onDismissRequest = dismiss, title = { Text(group.title) }, text = {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(group.files, key = { it.identity }) { file ->
-                Column(Modifier.fillMaxWidth().clickable(onClickLabel = "View metadata") { inspect(file) }.padding(vertical = 8.dp)) {
-                    Text(file.name.version ?: file.title, style = MaterialTheme.typography.titleMedium)
-                    file.name.artist?.let { Text(it) }
-                    Text(file.folder + file.filename, style = MaterialTheme.typography.bodySmall)
-                    Text(group.reasons.getValue(file.identity), color = MaterialTheme.colorScheme.primary)
+    var comparing by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = { if (comparing) comparing = false else dismiss() },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.safeDrawingPadding().fillMaxSize().padding(horizontal = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton({ if (comparing) comparing = false else dismiss() }) { ActionIcon(R.drawable.ic_prev, "Back") }
+                    Text(if (comparing) "Compare versions" else group.title, Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    TextButton(onClick = dismiss) { Text("Done") }
                 }
-                TextButton(onClick = { separate(file.identity) }) { Text("Separate this file") }
                 HorizontalDivider()
+                if (comparing) VersionComparison(group) else {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        Button({ comparing = true }) { Text("Compare versions") }
+                        OutlinedButton(onClick = edit) { Text("Edit group") }
+                    }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item { Text("${group.files.size} versions", style = MaterialTheme.typography.labelLarge) }
+                        items(group.files, key = { it.identity }) { file ->
+                            Surface(shape = MaterialTheme.shapes.medium) {
+                                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(file.filename, style = MaterialTheme.typography.titleMedium)
+                                    Text(listOfNotNull(file.name.artist, file.name.version).joinToString(" · ").ifBlank { file.title })
+                                    Text("Why it matched", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                                    Text(group.reasons.getValue(file.identity))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton({ inspect(file) }) { Text("File details") }
+                                        TextButton({ separate(file.identity) }) { Text("Separate file") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
-    }, confirmButton = { Button(onClick = dismiss) { Text("Done") } },
-        dismissButton = { TextButton(onClick = edit) { Text("Edit group") } })
+    }
+}
+
+@Composable
+private fun VersionComparison(group: SongGroup) {
+    var firstId by rememberSaveable { mutableStateOf(group.files[0].identity) }
+    var secondId by rememberSaveable { mutableStateOf(group.files[1].identity) }
+    var differences by rememberSaveable { mutableStateOf(false) }
+    val first = group.files.find { it.identity == firstId } ?: group.files.first()
+    val second = group.files.find { it.identity == secondId && it != first } ?: group.files.first { it != first }
+    val a = remember(first) { first.comparisonFields() }
+    val b = remember(second) { second.comparisonFields() }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { VersionPicker("A", first, group.files, second.identity) { firstId = it } }
+                Box(Modifier.weight(1f)) { VersionPicker("B", second, group.files, first.identity) { secondId = it } }
+            }
+        }
+        item {
+            Surface(shape = MaterialTheme.shapes.medium) {
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                    Text("Why these versions match", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text(remember(first, second, group.manual) { pairEvidence(first, second, group.manual) })
+                }
+            }
+        }
+        item { FilterChip(differences, { differences = !differences }, { Text("Differences only") }) }
+        val fields = (a.keys + b.keys).filter { !differences || a[it] != b[it] }
+        if (fields.isEmpty()) item { Text("All displayed fields match.") }
+        items(fields) { field ->
+            Text(field, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(a[field] ?: "Unknown", Modifier.weight(1f))
+                Text(b[field] ?: "Unknown", Modifier.weight(1f))
+            }
+            HorizontalDivider()
+        }
+    }
+}
+
+@Composable
+private fun VersionPicker(label: String, current: AudioFile, files: List<AudioFile>, other: String, select: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+        Text("$label · ${current.filename}", maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    }
+    if (expanded) AlertDialog(onDismissRequest = { expanded = false }, title = { Text("Choose version $label") }, text = {
+        LazyColumn { items(files.filter { it.identity != other }, key = { it.identity }) { file ->
+            ListItem(headlineContent = { Text(file.filename) }, supportingContent = { Text(file.folder) },
+                modifier = Modifier.clickable { select(file.identity); expanded = false })
+        } }
+    }, confirmButton = { TextButton({ expanded = false }) { Text("Cancel") } })
 }
 
 @Composable

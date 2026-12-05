@@ -12,6 +12,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,8 +50,11 @@ fun LibraryScreen(
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     var groupId by rememberSaveable { mutableStateOf<String?>(null) }
     var editing by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
-    var preferGroups by rememberSaveable { mutableStateOf(true) }
-    val showingGroups = preferGroups && groups.isNotEmpty()
+    var destination by rememberSaveable { mutableStateOf(Destination.Library) }
+    val pages = rememberSaveableStateHolder()
+    BackHandler(destination != Destination.Library && !showSources && !showSettings && detailId == null && groupId == null && editing == null) {
+        destination = Destination.Library
+    }
     val device = granted && settings.deviceAudio
     val canScan = device || sources.isNotEmpty()
     val files = when (state) {
@@ -68,7 +73,7 @@ fun LibraryScreen(
                 groupFiles(picked, removed)
                 editing = null
                 groupId = null
-                preferGroups = true
+                destination = Destination.Groups
             }) { editing = null }
             detail != null -> FileEvidence(detail, edit = {
                 editing = arrayListOf(detail.identity)
@@ -122,68 +127,56 @@ fun LibraryScreen(
             )
         }
         Surface(color = ink, contentColor = paper) {
-        Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 24.dp),
-            ) {
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        WaveMark()
-                        Spacer(Modifier.width(10.dp))
-                        Text("duplete", color = paper, fontWeight = FontWeight.Bold, fontSize = 21.sp)
-                        Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { showSources = true }) {
-                            ActionIcon(R.drawable.ic_folder); Spacer(Modifier.width(6.dp)); Text("Sources")
+            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+                val wide = maxWidth > 600.dp && maxHeight < 540.dp
+                Row {
+                    if (wide) NavigationRail(containerColor = panel) {
+                        Destination.entries.forEach { tab ->
+                            NavigationRailItem(destination == tab, { destination = tab }, { ActionIcon(tab.icon) }, label = { Text(tab.title) })
                         }
-                        IconButton(onClick = { showSettings = true }) { ActionIcon(R.drawable.ic_settings, "Settings") }
                     }
-                    Spacer(Modifier.height(20.dp))
-                    Text("audio library", color = paper, fontSize = 32.sp, lineHeight = 36.sp,
-                        fontWeight = FontWeight.SemiBold, letterSpacing = (-1.5).sp)
-                    Spacer(Modifier.height(20.dp))
-                    ScanPanel(state, canScan, denied, settingsNeeded, sources.size, device, settings.deviceAudio,
-                        onAction = { if (!settings.deviceAudio && sources.isEmpty()) showSources = true else onAction() },
-                        onCancel = onCancel)
-                    if (state is LibraryState.Results && state.unavailable.isNotEmpty()) {
-                        Text("Couldn’t read: " + state.unavailable.joinToString(), color = quiet,
-                            modifier = Modifier.padding(top = 10.dp))
-                    }
-                    Spacer(Modifier.height(24.dp))
-                }
-                if (visible.isNotEmpty() && canScan) {
-                    item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = showingGroups, onClick = { preferGroups = true }, enabled = groups.isNotEmpty(),
-                                label = { Text("Song groups (${groups.size})") })
-                            FilterChip(selected = !showingGroups, onClick = { preferGroups = false }, label = { Text("All files") })
-                        }
-                        Spacer(Modifier.height(10.dp))
-                    }
-                    if (showingGroups) items(groups, key = { "group:" + it.files.first().identity }) { group ->
-                        GroupRow(group) { groupId = group.files.first().identity }
-                    } else items(visible, key = { it.id }) { file ->
-                        Row(Modifier.fillMaxWidth().animateItem().clickable(onClickLabel = "View metadata") { detailId = file.id }
-                            .animateContentSize().padding(vertical = if (settings.compact) 6.dp else 12.dp)) {
-                            if (!settings.compact) {
-                                Box(Modifier.padding(end = 10.dp).background(panel, RoundedCornerShape(8.dp)).padding(7.dp)) {
-                                    ActionIcon(R.drawable.ic_note)
-                                }
+                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(Modifier.widthIn(max = 840.dp).fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            WaveMark()
+                            Text(destination.title, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
+                            TextButton({ showSources = true }) {
+                                ActionIcon(R.drawable.ic_folder); Spacer(Modifier.width(6.dp)); Text("Sources")
                             }
-                            Column(Modifier.weight(1f)) {
-                                Text(file.title, color = paper, fontWeight = FontWeight.Medium, fontSize = 17.sp)
-                                AnimatedVisibility(settings.showArtist && file.name.artist != null) {
-                                    Text(file.name.artist.orEmpty(), color = lavender, style = MaterialTheme.typography.bodyMedium)
-                                }
-                                Text(if (settings.showFolder) file.folder + file.filename else file.filename,
-                                    color = quiet, style = MaterialTheme.typography.bodySmall)
-                            }
+                            IconButton({ showSettings = true }) { ActionIcon(R.drawable.ic_settings, "Settings") }
                         }
                         HorizontalDivider(color = panel)
+                        Box(Modifier.weight(1f).widthIn(max = 840.dp).fillMaxWidth().padding(horizontal = 16.dp)) {
+                            AnimatedContent(destination, label = "Library destination") { tab ->
+                                pages.SaveableStateProvider(tab.name) {
+                                    if (tab == Destination.Library) {
+                                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 20.dp),
+                                            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                            ScanPanel(state, canScan, denied, settingsNeeded, sources.size, device, settings.deviceAudio,
+                                                onAction = { if (!settings.deviceAudio && sources.isEmpty()) showSources = true else onAction() },
+                                                onCancel = onCancel)
+                                            if (state is LibraryState.Results && state.unavailable.isNotEmpty()) Text("Couldn’t read: " + state.unavailable.joinToString())
+                                            Text("Browse library", style = MaterialTheme.typography.titleMedium)
+                                            listOf(Destination.Groups to groups.size, Destination.Audio to visible.size).forEach { (target, count) ->
+                                                ListItem(headlineContent = { Text(if (target == Destination.Groups) "Review song groups" else "Browse all audio") },
+                                                    supportingContent = { Text(if (target == Destination.Groups) "$count groups" else "$count tracks") },
+                                                    leadingContent = { ActionIcon(target.icon) }, trailingContent = { ActionIcon(R.drawable.ic_next) },
+                                                    modifier = Modifier.clickable { destination = target })
+                                            }
+                                        }
+                                    } else LibraryBrowse(tab == Destination.Groups, visible, groups, settings, { detailId = it.id },
+                                        { groupId = it.files.first().identity })
+                                }
+                            }
+                        }
+                        if (!wide) NavigationBar(containerColor = panel, windowInsets = WindowInsets(0)) {
+                            Destination.entries.forEach { tab ->
+                                NavigationBarItem(destination == tab, { destination = tab }, { ActionIcon(tab.icon) }, label = { Text(tab.title) })
+                            }
+                        }
                     }
                 }
             }
-        }
         }
     }
 }
@@ -226,8 +219,11 @@ private fun ScanPanel(
         Text(detail, color = quiet, style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(18.dp))
         if (state is LibraryState.Scanning && canScan) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = lavender)
-            TextButton(onClick = onCancel) { ActionIcon(R.drawable.ic_stop); Spacer(Modifier.width(8.dp)); Text("Cancel scan") }
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(7.dp), color = lavender, trackColor = Color(0xFF53465C))
+            Spacer(Modifier.height(14.dp))
+            FilledTonalButton(onClick = onCancel, colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFF504656), contentColor = paper)) {
+                ActionIcon(R.drawable.ic_stop); Spacer(Modifier.width(8.dp)); Text("Cancel scan")
+            }
         } else {
             Button(onClick = onAction, colors = ButtonDefaults.buttonColors(containerColor = lavender, contentColor = ink)) {
                 ActionIcon(if (canScan) R.drawable.ic_scan else R.drawable.ic_folder)
