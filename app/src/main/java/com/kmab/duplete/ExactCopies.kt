@@ -1,0 +1,39 @@
+package com.kmab.duplete
+
+import java.io.InputStream
+import java.io.IOException
+import java.security.MessageDigest
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
+internal suspend fun verifyCopies(
+    files: List<AudioFile>,
+    progress: suspend (Int) -> Unit,
+    open: (AudioFile) -> InputStream?,
+): List<AudioFile> {
+    val counts = files.mapNotNull { it.size }.groupingBy { it }.eachCount()
+    val buffer = ByteArray(64 * 1024)
+    var checked = 0
+    return files.map { file ->
+        currentCoroutineContext().ensureActive()
+        val size = file.size
+        if (size == null || size <= 0 || counts[size] == 1) return@map file
+        if (checked++ % 8 == 0) progress(checked - 1)
+        val hash = try {
+            open(file)?.use { input ->
+                val digest = MessageDigest.getInstance("SHA-256")
+                var total = 0L
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val n = input.read(buffer)
+                    if (n <= 0) break
+                    digest.update(buffer, 0, n)
+                    total += n
+                }
+                if (total == size) digest.digest().joinToString("") { "%02x".format(it) } else null
+            }
+        } catch (_: IOException) { null }
+        catch (_: SecurityException) { null }
+        file.copy(digest = hash)
+    }
+}

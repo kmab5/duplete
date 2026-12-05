@@ -38,12 +38,18 @@ private val panel = Color(0xFF242029)
 fun LibraryScreen(
     state: LibraryState, granted: Boolean, denied: Boolean, settingsNeeded: Boolean,
     sources: List<ScanSource>, settings: LibrarySettings, onConfigure: (LibrarySettings) -> Unit,
+    groups: List<SongGroup>, overrides: Map<String, String>, groupFiles: (Set<String>, Set<String>) -> Unit,
+    separate: (String) -> Unit, reset: (String) -> Unit,
     onAction: () -> Unit, onCancel: () -> Unit,
     onFolder: () -> Unit, onFiles: () -> Unit, onRemove: (ScanSource) -> Unit, onPermission: () -> Unit,
 ) {
     var showSources by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
+    var groupId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editing by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+    var preferGroups by rememberSaveable { mutableStateOf(true) }
+    val showingGroups = preferGroups && groups.isNotEmpty()
     val device = granted && settings.deviceAudio
     val canScan = device || sources.isNotEmpty()
     val files = when (state) {
@@ -54,7 +60,25 @@ fun LibraryScreen(
     val visible = remember(files, settings.order, settings.descending) { settings.arrange(files) }
     MaterialTheme(colorScheme = darkColorScheme(primary = lavender, onPrimary = ink, background = ink, onBackground = paper, surface = panel, onSurface = paper, onSurfaceVariant = quiet, secondaryContainer = lavender, onSecondaryContainer = ink, outline = quiet)) {
         if (showSettings) SettingsDialog(settings, onConfigure) { showSettings = false }
-        detailId?.let { id -> files.find { it.id == id }?.let { FileEvidence(it) { detailId = null } } }
+        val openGroup = groups.firstOrNull { group -> group.files.any { it.identity == groupId } }
+        val editIds = editing
+        val detail = detailId?.let { id -> files.find { it.id == id } }
+        when {
+            editIds != null -> GroupEditor(files, editIds.toSet(), { picked, removed ->
+                groupFiles(picked, removed)
+                editing = null
+                groupId = null
+                preferGroups = true
+            }) { editing = null }
+            detail != null -> FileEvidence(detail, edit = {
+                editing = arrayListOf(detail.identity)
+                detailId = null
+            }, reset = if (detail.identity in overrides) ({ reset(detail.identity); detailId = null }) else null) { detailId = null }
+            openGroup != null -> GroupReview(openGroup, { detailId = it.id }, { id ->
+                separate(id)
+                groupId = if (openGroup.files.size > 2) openGroup.files.first { it.identity != id }.identity else null
+            }, { editing = ArrayList(openGroup.files.map { it.identity }) }) { groupId = null }
+        }
         if (showSources) {
             AlertDialog(
                 onDismissRequest = { showSources = false },
@@ -129,10 +153,16 @@ fun LibraryScreen(
                 }
                 if (visible.isNotEmpty() && canScan) {
                     item {
-                        Text("audio files", color = paper, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = showingGroups, onClick = { preferGroups = true }, enabled = groups.isNotEmpty(),
+                                label = { Text("Song groups (${groups.size})") })
+                            FilterChip(selected = !showingGroups, onClick = { preferGroups = false }, label = { Text("All files") })
+                        }
                         Spacer(Modifier.height(10.dp))
                     }
-                    items(visible, key = { it.id }) { file ->
+                    if (showingGroups) items(groups, key = { "group:" + it.files.first().identity }) { group ->
+                        GroupRow(group) { groupId = group.files.first().identity }
+                    } else items(visible, key = { it.id }) { file ->
                         Row(Modifier.fillMaxWidth().animateItem().clickable(onClickLabel = "View metadata") { detailId = file.id }
                             .animateContentSize().padding(vertical = if (settings.compact) 6.dp else 12.dp)) {
                             if (!settings.compact) {

@@ -10,7 +10,7 @@ import java.nio.charset.Charset
 // Android exposes common audio tags across formats. ID3 also carries publisher and recording identifiers.
 internal fun readAudioMetadata(context: Context, file: AudioFile): AudioFile {
     val uri = Uri.parse(file.id)
-    val tags = file.tags.toMutableMap()
+    val tags = mutableMapOf<String, String>()
     if (file.filename.endsWith(".mp3", true)) {
         try { context.contentResolver.openInputStream(uri)?.use { tags.putAll(id3Text(it)) } }
         catch (_: Exception) { /* Metadata is optional and providers can withdraw access. */ }
@@ -23,6 +23,7 @@ internal fun readAudioMetadata(context: Context, file: AudioFile): AudioFile {
             }
         }
     } catch (_: Exception) { /* Retain index, ID3 and filename evidence when decoding is unsupported. */ }
+    file.tags.forEach { (key, value) -> tags.putIfAbsent(key, value) }
     return file.copy(tagTitle = tags["Title"] ?: file.tagTitle, artist = tags["Artist"] ?: file.artist, tags = tags)
 }
 
@@ -56,6 +57,7 @@ internal fun id3Text(stream: InputStream): Map<String, String> {
         return result
     }
     var remaining = size(header, 6, true)
+    if (remaining !in 1..16 * 1024 * 1024) return emptyMap()
     val result = mutableMapOf<String, String>()
     val charsets = listOf(Charsets.ISO_8859_1, Charsets.UTF_16, Charsets.UTF_16BE, Charsets.UTF_8)
     while (remaining >= 10) {

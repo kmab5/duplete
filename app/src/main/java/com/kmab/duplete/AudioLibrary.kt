@@ -12,6 +12,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.SharingStarted
+import java.util.UUID
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -28,7 +35,7 @@ data class AudioFile(
     val source: String = "Device audio",
     val digest: String? = null,
 ) {
-    internal val name = identifySong(tagTitle, filename, artist)
+    internal val name = identifySong(tagTitle, filename, artist, tags.containsKey("Title"))
     val title = name.title
 }
 
@@ -66,6 +73,47 @@ class AudioLibrary(application: Application) : AndroidViewModel(application) {
     val sources = mutableSources.asStateFlow()
     private val mutableState = MutableStateFlow<LibraryState>(LibraryState.Ready)
     val state = mutableState.asStateFlow()
+    private val decisions = application.getSharedPreferences("song_groups", 0)
+    private val mutableOverrides = MutableStateFlow(decisions.all.mapNotNull { (id, token) ->
+        (token as? String)?.let { id to it }
+    }.toMap())
+    val overrides = mutableOverrides.asStateFlow()
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val groups = combine(state.map {
+        when (it) {
+            is LibraryState.Results -> it.files
+            is LibraryState.Scanning -> it.previous?.files.orEmpty()
+            else -> emptyList()
+        }
+    }.distinctUntilChanged(), overrides) { files, rules -> files to rules }.mapLatest { (files, rules) ->
+        withContext(Dispatchers.Default) { matchSongs(files, rules) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun group(selected: Set<String>, removed: Set<String>) {
+        if (selected.size < 2) return
+        val token = UUID.randomUUID().toString()
+        updateRules(selected.associateWith { token } + removed.associateWith { UUID.randomUUID().toString() })
+    }
+
+    fun separate(id: String) = updateRules(mapOf(id to UUID.randomUUID().toString()))
+    fun resetGrouping(id: String) = updateRules(mapOf(id to null))
+
+    private fun updateRules(updates: Map<String, String?>) {
+        val rules = mutableOverrides.value.toMutableMap()
+        val editor = decisions.edit()
+        updates.forEach { (id, token) ->
+            if (token == null) {
+                rules.remove(id)
+                editor.remove(id)
+            } else {
+                rules[id] = token
+                editor.putString(id, token)
+            }
+        }
+        editor.apply()
+        mutableOverrides.value = rules
+    }
     private var job: Job? = null
 
     fun add(uris: List<Uri>, device: Boolean) {

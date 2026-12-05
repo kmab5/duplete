@@ -5,6 +5,12 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 
 class SongNameTest {
+    @Test fun distinguishesTrackNumbersFromTitlesAndKeepsActualEmbeddedPunctuation() {
+        assertEquals("Blue Sky", identifySong(null, "01 - Band - Blue Sky.mp3", null).title)
+        assertEquals("99 Problems", identifySong(null, "99 Problems.flac", null).title)
+        assertEquals("Blue Sky", identifySong(null, "Band-Blue Sky.mp3", "Band").title)
+        assertEquals("Up - Down", identifySong("Up - Down", "Up - Down.mp3", null, embedded = true).title)
+    }
     @Test fun filenameFallbackAndVersionSurviveBadTags() {
         val name = identifySong("Track 01", "yt1s.com - 03 Artist - Night Drive (Live at Home) [Official Audio].mp3", null)
         assertEquals("Artist", name.artist)

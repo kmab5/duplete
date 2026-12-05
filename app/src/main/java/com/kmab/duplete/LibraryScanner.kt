@@ -47,7 +47,10 @@ internal class LibraryScanner(
                 file.copy(tagTitle = old.tagTitle, artist = old.artist, tags = old.tags)
             } else readAudioMetadata(context, file)
         }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, AudioFile::title).thenBy(AudioFile::id))
-        return LibraryState.Results(files, unavailable.toList())
+        val verified = verifyCopies(files, { progress(it, "Checking equal-size files") }) { file ->
+            context.contentResolver.openInputStream(Uri.parse(file.id))
+        }
+        return LibraryState.Results(verified, unavailable.toList())
     }
 
     private suspend fun attempt(label: String, block: suspend () -> Unit) {

@@ -9,7 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun FileEvidence(file: AudioFile, dismiss: () -> Unit) {
+internal fun FileEvidence(file: AudioFile, edit: () -> Unit, reset: (() -> Unit)?, dismiss: () -> Unit) {
     AlertDialog(onDismissRequest = dismiss, title = { Text(file.title) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val values = buildMap {
@@ -30,6 +30,8 @@ internal fun FileEvidence(file: AudioFile, dismiss: () -> Unit) {
                     Text(value, style = MaterialTheme.typography.bodyMedium)
                 }
             }
+            if (reset != null) TextButton(onClick = reset) { Text("Restore automatic grouping") }
         }
-    }, confirmButton = { Button(onClick = dismiss) { Text("Done") } })
+    }, confirmButton = { Button(onClick = dismiss) { Text("Done") } },
+        dismissButton = { TextButton(onClick = edit) { Text("Group together") } })
 }
