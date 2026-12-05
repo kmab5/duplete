@@ -13,6 +13,7 @@ data class LibrarySettings(
     val showArtist: Boolean = true,
     val showFolder: Boolean = true,
     val compact: Boolean = false,
+    val pageSize: Int = 40,
 ) {
     fun arrange(files: List<AudioFile>): List<AudioFile> {
         if (order == LibraryOrder.Title && !descending) return files // Scanner already orders by title.
@@ -30,7 +31,7 @@ data class LibrarySettings(
         to.edit().putBoolean("device", deviceAudio).putBoolean("nested", nestedFolders)
             .putBoolean("auto", autoScan).putString("order", order.name)
             .putBoolean("descending", descending).putBoolean("artist", showArtist)
-            .putBoolean("folder", showFolder).putBoolean("compact", compact).apply()
+            .putBoolean("folder", showFolder).putBoolean("compact", compact).putInt("pageSize", pageSize).apply()
     }
 
     companion object {
@@ -43,6 +44,7 @@ data class LibrarySettings(
             showArtist = from.getBoolean("artist", true),
             showFolder = from.getBoolean("folder", true),
             compact = from.getBoolean("compact", false),
+            pageSize = from.getInt("pageSize", 40).takeIf { it in listOf(20, 40, 80) } ?: 40,
         )
     }
 }

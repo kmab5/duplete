@@ -6,15 +6,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -66,6 +63,7 @@ fun LibraryScreen(
     MaterialTheme(colorScheme = darkColorScheme(primary = lavender, onPrimary = ink, background = ink, onBackground = paper, surface = panel, onSurface = paper, onSurfaceVariant = quiet, secondaryContainer = lavender, onSecondaryContainer = ink, outline = quiet)) {
         if (showSettings) SettingsDialog(settings, onConfigure) { showSettings = false }
         val openGroup = groups.firstOrNull { group -> group.files.any { it.identity == groupId } }
+        val groupScreen = androidx.compose.runtime.key(groupId) { rememberSaveableStateHolder() }
         val editIds = editing
         val detail = detailId?.let { id -> files.find { it.id == id } }
         when {
@@ -79,10 +77,12 @@ fun LibraryScreen(
                 editing = arrayListOf(detail.identity)
                 detailId = null
             }, reset = if (detail.identity in overrides) ({ reset(detail.identity); detailId = null }) else null) { detailId = null }
-            openGroup != null -> GroupReview(openGroup, { detailId = it.id }, { id ->
-                separate(id)
-                groupId = if (openGroup.files.size > 2) openGroup.files.first { it.identity != id }.identity else null
-            }, { editing = ArrayList(openGroup.files.map { it.identity }) }) { groupId = null }
+            openGroup != null -> groupScreen.SaveableStateProvider("review") {
+                GroupReview(openGroup, { detailId = it.id }, { id ->
+                    separate(id)
+                    groupId = if (openGroup.files.size > 2) openGroup.files.first { it.identity != id }.identity else null
+                }, { editing = ArrayList(openGroup.files.map { it.identity }) }) { groupId = null }
+            }
         }
         if (showSources) {
             AlertDialog(
@@ -204,7 +204,8 @@ private fun ScanPanel(
         !canScan && !includeDevice -> "Add a folder or individual files to scan."
         !canScan && settingsNeeded -> "Open settings for device audio, or choose a folder in Sources."
         !canScan -> "Allow access to device audio, or add a folder in Sources."
-        state is LibraryState.Scanning -> "${state.phase} · ${state.found} processed"
+        state is LibraryState.Scanning -> state.total?.let { "${state.phase} · ${state.found} of $it files" }
+            ?: "${state.phase} · ${state.found} found"
         state is LibraryState.Cancelled -> "Start another scan when you’re ready."
         selected > 0 -> (if (device) "Device audio + " else "") + "$selected selected " + if (selected == 1) "source" else "sources"
         state is LibraryState.Results && state.files.isEmpty() -> "Android’s media index has no audio available. Add a song and scan again."
@@ -219,7 +220,12 @@ private fun ScanPanel(
         Text(detail, color = quiet, style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(18.dp))
         if (state is LibraryState.Scanning && canScan) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(7.dp), color = lavender, trackColor = Color(0xFF53465C))
+            val bar = Modifier.fillMaxWidth().height(7.dp)
+            val total = state.total
+            if (total != null && total > 0) {
+                val fraction by androidx.compose.animation.core.animateFloatAsState(state.found.toFloat() / total, label = "Scan progress")
+                LinearProgressIndicator(progress = { fraction }, modifier = bar, color = lavender, trackColor = Color(0xFF53465C))
+            } else LinearProgressIndicator(modifier = bar, color = lavender, trackColor = Color(0xFF53465C))
             Spacer(Modifier.height(14.dp))
             FilledTonalButton(onClick = onCancel, colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFF504656), contentColor = paper)) {
                 ActionIcon(R.drawable.ic_stop); Spacer(Modifier.width(8.dp)); Text("Cancel scan")

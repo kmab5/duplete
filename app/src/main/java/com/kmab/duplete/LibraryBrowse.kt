@@ -29,20 +29,28 @@ internal fun LibraryBrowse(groupsTab: Boolean, files: List<AudioFile>, groups: L
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("All") }
     var requested by rememberSaveable { mutableIntStateOf(0) }
-    val matchingFiles = remember(files, query, groupsTab) {
-        if (groupsTab) emptyList() else files.filter { it.matchesQuery(query) }
+    val terms = remember(query) { searchTerms(query) }
+    val matchingFiles = remember(files, terms, groupsTab) {
+        if (groupsTab) emptyList() else if (terms.isEmpty()) files else files.filter { it.matchesQuery(terms) }
     }
     val matchingGroups = remember(groups, query, filter, groupsTab) {
         if (!groupsTab) emptyList() else groups.filter { group ->
-            (query.isBlank() || group.files.any { it.matchesQuery(query) }) && when (filter) {
+            (terms.isEmpty() || group.files.any { it.matchesQuery(terms) }) && when (filter) {
                 "Exact copies" -> group.files.mapNotNull { it.digest }.let { it.size > it.distinct().size }
                 "Edited" -> group.manual
                 else -> true
             }
         }
     }
-    val page = BrowsePage(if (groupsTab) matchingGroups.size else matchingFiles.size, requested)
+    val page = BrowsePage(if (groupsTab) matchingGroups.size else matchingFiles.size, requested, settings.pageSize)
     val list = rememberLazyListState()
+    var pendingJump by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(page.index, pendingJump) {
+        pendingJump?.let {
+            list.scrollToItem(it.coerceIn(0, (page.end - page.start - 1).coerceAtLeast(0)))
+            pendingJump = null
+        }
+    }
     val scope = rememberCoroutineScope()
     val thumb = MaterialTheme.colorScheme.primary
     Column(Modifier.fillMaxSize()) {
@@ -103,9 +111,9 @@ internal fun LibraryBrowse(groupsTab: Boolean, files: List<AudioFile>, groups: L
                 HorizontalDivider()
             }
         }
-        if (page.end - page.start > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton({ scope.launch { list.animateScrollToItem(0) } }, enabled = list.canScrollBackward) { Text("Top") }
-            TextButton({ scope.launch { list.animateScrollToItem(page.end - page.start - 1) } }, enabled = list.canScrollForward) { Text("Bottom") }
+        if (page.total > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton({ requested = 0; pendingJump = 0 }, enabled = page.index > 0 || list.canScrollBackward) { Text("Top") }
+            TextButton({ requested = page.last; pendingJump = Int.MAX_VALUE }, enabled = page.index < page.last || list.canScrollForward) { Text("Bottom") }
         }
     }
 }

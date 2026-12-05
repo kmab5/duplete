@@ -19,7 +19,7 @@ internal class LibraryScanner(
     private val context: Context,
     private val nestedFolders: Boolean,
     previous: List<AudioFile>,
-    private val progress: suspend (Int, String) -> Unit,
+    private val progress: suspend (Int, String, Int?) -> Unit,
 ) {
     private val cached = previous.associateBy { it.identity }
     private val index = ScanIndex()
@@ -40,14 +40,14 @@ internal class LibraryScanner(
         }
         val files = index.identified().mapIndexed { position, file ->
             currentCoroutineContext().ensureActive()
-            if (position % 32 == 0) progress(position, "Reading metadata · ${index.size} files")
+            if (position % 32 == 0) progress(position, "Reading metadata", index.size)
             val old = cached[file.identity]
             if (file.modified != null && file.size != null && old != null && file.size == old.size &&
                 file.modified == old.modified && file.id == old.id && old.tags.isNotEmpty()) {
                 file.copy(tagTitle = old.tagTitle, artist = old.artist, tags = old.tags)
             } else readAudioMetadata(context, file)
         }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, AudioFile::title).thenBy(AudioFile::id))
-        val verified = verifyCopies(files, { progress(it, "Checking equal-size files") }) { file ->
+        val verified = verifyCopies(files, { done, total -> progress(done, "Checking equal-size files", total) }) { file ->
             context.contentResolver.openInputStream(Uri.parse(file.id))
         }
         return LibraryState.Results(verified, unavailable.toList())
@@ -67,7 +67,7 @@ internal class LibraryScanner(
 
     private suspend fun tick() {
         currentCoroutineContext().ensureActive()
-        if (++rowsRead % 64 == 0) progress(index.size, "Discovering files")
+        if (++rowsRead % 64 == 0) progress(index.size, "Discovering files", null)
     }
 
     private suspend fun readVolume(volume: String) {

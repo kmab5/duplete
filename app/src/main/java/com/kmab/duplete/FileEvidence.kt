@@ -10,16 +10,13 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun FileEvidence(file: AudioFile, edit: () -> Unit, reset: (() -> Unit)?, dismiss: () -> Unit) {
-    androidx.compose.ui.window.Dialog(onDismissRequest = dismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.safeDrawingPadding().fillMaxSize().padding(horizontal = 16.dp)) {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                IconButton(onClick = dismiss) { ActionIcon(R.drawable.ic_prev, "Back") }
-                Text("File details", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = dismiss) { Text("Done") }
-            }
-            HorizontalDivider()
+    ReviewPage(dismiss) {
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            IconButton(onClick = dismiss) { ActionIcon(R.drawable.ic_prev, "Back") }
+            Text("File details", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            TextButton(onClick = dismiss) { Text("Done") }
+        }
+        HorizontalDivider()
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(file.title, style = MaterialTheme.typography.headlineMedium)
             val values = buildMap {
@@ -43,10 +40,8 @@ internal fun FileEvidence(file: AudioFile, edit: () -> Unit, reset: (() -> Unit)
             }
             if (reset != null) TextButton(onClick = reset) { Text("Restore automatic grouping") }
         }
-            Button(onClick = edit, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                ActionIcon(R.drawable.ic_groups); Spacer(Modifier.width(8.dp)); Text("Group together")
-            }
-        }
+        Button(onClick = edit, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            ActionIcon(R.drawable.ic_groups); Spacer(Modifier.width(8.dp)); Text("Group together")
         }
     }
 }

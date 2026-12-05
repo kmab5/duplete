@@ -30,36 +30,36 @@ internal fun GroupRow(group: SongGroup, open: () -> Unit) {
 internal fun GroupReview(group: SongGroup, inspect: (AudioFile) -> Unit, separate: (String) -> Unit,
                          edit: () -> Unit, dismiss: () -> Unit) {
     var comparing by rememberSaveable { mutableStateOf(false) }
-    androidx.compose.ui.window.Dialog(onDismissRequest = { if (comparing) comparing = false else dismiss() },
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.safeDrawingPadding().fillMaxSize().padding(horizontal = 16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ if (comparing) comparing = false else dismiss() }) { ActionIcon(R.drawable.ic_prev, "Back") }
-                    Text(if (comparing) "Compare versions" else group.title, Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    TextButton(onClick = dismiss) { Text("Done") }
+    val versionsList = androidx.compose.foundation.lazy.rememberLazyListState()
+    ReviewPage({ if (comparing) comparing = false else dismiss() }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ if (comparing) comparing = false else dismiss() }) { ActionIcon(R.drawable.ic_prev, "Back") }
+            Text(if (comparing) "Compare versions" else group.title, Modifier.weight(1f),
+                style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            TextButton(onClick = dismiss) { Text("Done") }
+        }
+        HorizontalDivider()
+        androidx.compose.animation.Crossfade(comparing, label = "Group comparison") { compare ->
+            if (compare) Column { VersionComparison(group) } else Column {
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Button({ comparing = true }) { Text("Compare versions") }
+                    OutlinedButton(onClick = edit) { Text("Edit group") }
                 }
-                HorizontalDivider()
-                if (comparing) VersionComparison(group) else {
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween) {
-                        Button({ comparing = true }) { Text("Compare versions") }
-                        OutlinedButton(onClick = edit) { Text("Edit group") }
-                    }
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        item { Text("${group.files.size} versions", style = MaterialTheme.typography.labelLarge) }
-                        items(group.files, key = { it.identity }) { file ->
-                            Surface(shape = MaterialTheme.shapes.medium) {
-                                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(file.filename, style = MaterialTheme.typography.titleMedium)
-                                    Text(listOfNotNull(file.name.artist, file.name.version).joinToString(" · ").ifBlank { file.title })
-                                    Text("Why it matched", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                                    Text(group.reasons.getValue(file.identity))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton({ inspect(file) }) { Text("File details") }
-                                        TextButton({ separate(file.identity) }) { Text("Separate file") }
-                                    }
+                LazyColumn(state = versionsList, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    item { Text("${group.files.size} versions", style = MaterialTheme.typography.labelLarge) }
+                    items(group.files, key = { it.identity }) { file ->
+                        Surface(shape = MaterialTheme.shapes.medium) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(file.filename, style = MaterialTheme.typography.titleMedium)
+                                Text(listOfNotNull(file.name.artist, file.name.version).joinToString(" · ").ifBlank { file.title })
+                                Text("Why it matched", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                                Text(group.reasons.getValue(file.identity))
+                                Text(listOfNotNull(file.folder.takeIf { it.isNotBlank() }, file.source).joinToString(" · "),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton({ inspect(file) }) { Text("File details") }
+                                    TextButton({ separate(file.identity) }) { Text("Separate file") }
                                 }
                             }
                         }
@@ -79,13 +79,11 @@ private fun VersionComparison(group: SongGroup) {
     val second = group.files.find { it.identity == secondId && it != first } ?: group.files.first { it != first }
     val a = remember(first) { first.comparisonFields() }
     val b = remember(second) { second.comparisonFields() }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f)) { VersionPicker("A", first, group.files, second.identity) { firstId = it } }
-                Box(Modifier.weight(1f)) { VersionPicker("B", second, group.files, first.identity) { secondId = it } }
-            }
-        }
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.weight(1f)) { VersionPicker("A", first, group.files, second.identity) { firstId = it } }
+        Box(Modifier.weight(1f)) { VersionPicker("B", second, group.files, first.identity) { secondId = it } }
+    }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
         item {
             Surface(shape = MaterialTheme.shapes.medium) {
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
@@ -133,26 +131,30 @@ internal fun GroupEditor(files: List<AudioFile>, initial: Set<String>, save: (Se
             listOf(it.title, it.filename, it.name.artist.orEmpty(), it.folder).any { value -> value.contains(term, true) }
         }
     }
-    AlertDialog(onDismissRequest = dismiss, title = { Text("Group together") }, text = {
-        Column {
-            OutlinedTextField(query, { query = it }, label = { Text("Find a file or artist") }, singleLine = true)
-            Text("${selected.size} selected", Modifier.padding(vertical = 8.dp))
-            LazyColumn {
-                items(shown, key = { it.identity }) { file ->
-                    val checked = file.identity in selected
-                    Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) {
-                        picked = ArrayList(if (checked) selected - file.identity else selected + file.identity)
-                    }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked, null)
-                        Spacer(Modifier.width(8.dp))
-                        Column {
-                            Text(file.title)
-                            Text(file.folder + file.filename, style = MaterialTheme.typography.bodySmall)
-                        }
+    ReviewPage(dismiss) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = dismiss) { ActionIcon(R.drawable.ic_prev, "Cancel group edits") }
+            Text("Edit versions", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            Button(onClick = { save(selected, initial - selected) }, enabled = selected.size >= 2) { Text("Save group") }
+        }
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Find a file or artist") },
+            leadingIcon = { ActionIcon(R.drawable.ic_search) }, singleLine = true)
+        Text("${selected.size} selected", Modifier.padding(vertical = 8.dp))
+        LazyColumn {
+            items(shown, key = { it.identity }) { file ->
+                val checked = file.identity in selected
+                Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) {
+                    picked = ArrayList(if (checked) selected - file.identity else selected + file.identity)
+                }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked, null)
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text(file.title)
+                        Text(file.folder + file.filename, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
         }
-    }, confirmButton = { Button(onClick = { save(selected, initial - selected) }, enabled = selected.size >= 2) { Text("Save group") } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+    }
 }

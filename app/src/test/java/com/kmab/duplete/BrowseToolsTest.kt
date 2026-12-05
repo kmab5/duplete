@@ -7,8 +7,8 @@ class BrowseToolsTest {
     private val audio = AudioFile("a", "Blue Sky", "01 demo.mp3", "Music/", "North", mapOf("Album" to "Solar", "Duration (ms)" to "62000"))
 
     @Test fun searchCanCombineArtistFilenameAndAlbum() {
-        assertTrue(audio.matchesQuery(" NORTH  demo solar "))
-        assertFalse(audio.matchesQuery("north moon"))
+        assertTrue(audio.matchesQuery(searchTerms(" NORTH  demo solar ")))
+        assertFalse(audio.matchesQuery(searchTerms("north moon")))
     }
 
     @Test fun finalPageClampsWhenResultsShrink() {

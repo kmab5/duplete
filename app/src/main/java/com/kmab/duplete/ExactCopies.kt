@@ -8,17 +8,18 @@ import kotlinx.coroutines.ensureActive
 
 internal suspend fun verifyCopies(
     files: List<AudioFile>,
-    progress: suspend (Int) -> Unit,
+    progress: suspend (Int, Int) -> Unit,
     open: (AudioFile) -> InputStream?,
 ): List<AudioFile> {
     val counts = files.mapNotNull { it.size }.groupingBy { it }.eachCount()
     val buffer = ByteArray(64 * 1024)
+    val candidates = counts.entries.sumOf { (size, count) -> if (size > 0 && count > 1) count else 0 }
     var checked = 0
     return files.map { file ->
         currentCoroutineContext().ensureActive()
         val size = file.size
         if (size == null || size <= 0 || counts[size] == 1) return@map file
-        if (checked++ % 8 == 0) progress(checked - 1)
+        if (checked++ % 8 == 0) progress(checked - 1, candidates)
         val hash = try {
             open(file)?.use { input ->
                 val digest = MessageDigest.getInstance("SHA-256")

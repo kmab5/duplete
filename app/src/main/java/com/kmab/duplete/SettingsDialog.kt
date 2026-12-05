@@ -20,32 +20,39 @@ internal fun ActionIcon(drawable: Int, description: String? = null) {
 
 @Composable
 internal fun SettingsDialog(settings: LibrarySettings, change: (LibrarySettings) -> Unit, dismiss: () -> Unit) {
-    AlertDialog(onDismissRequest = dismiss,
-        icon = { ActionIcon(R.drawable.ic_settings) },
-        title = { Text("library settings") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Scanning", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
-                Option("Include device audio", settings.deviceAudio) { change(settings.copy(deviceAudio = it)) }
-                Option("Include subfolders of selected folders", settings.nestedFolders) { change(settings.copy(nestedFolders = it)) }
-                Option("Scan when sources change", settings.autoScan) { change(settings.copy(autoScan = it)) }
-                HorizontalDivider(Modifier.padding(vertical = 10.dp))
-                Text("Sort by", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    LibraryOrder.entries.forEach { order ->
-                        FilterChip(settings.order == order, { change(settings.copy(order = order)) }, { Text(order.label) })
-                    }
+    ReviewPage(dismiss) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            ActionIcon(R.drawable.ic_settings)
+            Text("Library settings", Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
+            TextButton(onClick = dismiss) { Text("Done") }
+        }
+        HorizontalDivider()
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text("Scanning", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+            Option("Include device audio", settings.deviceAudio) { change(settings.copy(deviceAudio = it)) }
+            Option("Include subfolders of selected folders", settings.nestedFolders) { change(settings.copy(nestedFolders = it)) }
+            Option("Scan when sources change", settings.autoScan) { change(settings.copy(autoScan = it)) }
+            HorizontalDivider(Modifier.padding(vertical = 10.dp))
+            Text("Sort by", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                LibraryOrder.entries.forEach { order ->
+                    FilterChip(settings.order == order, { change(settings.copy(order = order)) }, { Text(order.label) })
                 }
-                Option("Descending order", settings.descending) { change(settings.copy(descending = it)) }
-                HorizontalDivider(Modifier.padding(vertical = 10.dp))
-                Text("File list", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
-                Option("Show artist", settings.showArtist) { change(settings.copy(showArtist = it)) }
-                Option("Show folder paths", settings.showFolder) { change(settings.copy(showFolder = it)) }
-                Option("Compact rows", settings.compact) { change(settings.copy(compact = it)) }
             }
-        },
-        confirmButton = { Button(onClick = dismiss) { Text("Done") } },
-    )
+            Option("Descending order", settings.descending) { change(settings.copy(descending = it)) }
+            HorizontalDivider(Modifier.padding(vertical = 10.dp))
+            Text("File list", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+            Option("Show artist", settings.showArtist) { change(settings.copy(showArtist = it)) }
+            Option("Show folder paths", settings.showFolder) { change(settings.copy(showFolder = it)) }
+            Option("Compact rows", settings.compact) { change(settings.copy(compact = it)) }
+            Text("Results per page", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(20, 40, 80).forEach { count ->
+                    FilterChip(settings.pageSize == count, { change(settings.copy(pageSize = count)) }, { Text(count.toString()) })
+                }
+            }
+        }
+    }
 }
 
 @Composable

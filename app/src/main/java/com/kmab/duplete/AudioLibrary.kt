@@ -41,7 +41,7 @@ data class AudioFile(
 
 sealed interface LibraryState {
     data object Ready : LibraryState
-    data class Scanning(val found: Int, val previous: Results?, val phase: String = "Discovering files") : LibraryState
+    data class Scanning(val found: Int, val previous: Results?, val phase: String = "Discovering files", val total: Int? = null) : LibraryState
     data class Results(val files: List<AudioFile>, val unavailable: List<String>) : LibraryState
     data object Cancelled : LibraryState
     data class Failed(val message: String) : LibraryState
@@ -178,8 +178,8 @@ class AudioLibrary(application: Application) : AndroidViewModel(application) {
         mutableState.value = LibraryState.Scanning(0, previous)
         job = viewModelScope.launch {
             try {
-                val scanner = LibraryScanner(getApplication(), config.nestedFolders, previous?.files.orEmpty()) { found, phase ->
-                    withContext(Dispatchers.Main.immediate) { mutableState.value = LibraryState.Scanning(found, previous, phase) }
+                val scanner = LibraryScanner(getApplication(), config.nestedFolders, previous?.files.orEmpty()) { found, phase, total ->
+                    withContext(Dispatchers.Main.immediate) { mutableState.value = LibraryState.Scanning(found, previous, phase, total) }
                 }
                 mutableState.value = withContext(Dispatchers.IO) { scanner.read(device && config.deviceAudio, selected) }
             } catch (error: CancellationException) {

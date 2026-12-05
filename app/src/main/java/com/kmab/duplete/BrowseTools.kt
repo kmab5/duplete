@@ -1,7 +1,8 @@
 package com.kmab.duplete
 
-internal fun AudioFile.matchesQuery(query: String): Boolean {
-    val terms = query.trim().split(Regex("\\s+")).filter(String::isNotEmpty)
+internal fun searchTerms(query: String) = query.trim().split(Regex("\\s+")).filter(String::isNotEmpty)
+
+internal fun AudioFile.matchesQuery(terms: List<String>): Boolean {
     if (terms.isEmpty()) return true
     val fields = listOf(title, filename, folder, name.artist.orEmpty(), source) + tags.values
     return terms.all { word -> fields.any { it.contains(word, ignoreCase = true) } }

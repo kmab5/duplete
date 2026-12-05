@@ -66,7 +66,10 @@ class SongMatcherTest {
         val files = listOf("a", "b", "c", "short", "unique").map { id ->
             track(id, id).copy(size = if (id == "unique") 5 else 3)
         }
-        val verified = verifyCopies(files, {}) { file ->
+        val verified = verifyCopies(files, { done, total ->
+            assertEquals(4, total)
+            assertTrue(done in 0 until total)
+        }) { file ->
             val contents = when (file.id) {
                 "a", "b" -> "abc"
                 "c" -> "xyz"
