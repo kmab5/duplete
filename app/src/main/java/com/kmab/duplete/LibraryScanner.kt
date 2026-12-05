@@ -18,8 +18,10 @@ data class ScanSource(val uri: Uri, val label: String)
 internal class LibraryScanner(
     private val context: Context,
     private val nestedFolders: Boolean,
-    private val progress: suspend (Int) -> Unit,
+    previous: List<AudioFile>,
+    private val progress: suspend (Int, String) -> Unit,
 ) {
+    private val cached = previous.associateBy { it.identity }
     private val index = ScanIndex()
     private val unavailable = linkedSetOf<String>()
     private val visited = hashSetOf<Pair<String?, String>>()
@@ -36,7 +38,16 @@ internal class LibraryScanner(
                 if (DocumentsContract.isTreeUri(source.uri)) readTree(source) else readFile(source)
             }
         }
-        return LibraryState.Results(index.sorted(), unavailable.toList())
+        val files = index.identified().mapIndexed { position, file ->
+            currentCoroutineContext().ensureActive()
+            if (position % 32 == 0) progress(position, "Reading metadata · ${index.size} files")
+            val old = cached[file.identity]
+            if (file.modified != null && file.size != null && old != null && file.size == old.size &&
+                file.modified == old.modified && file.id == old.id && old.tags.isNotEmpty()) {
+                file.copy(tagTitle = old.tagTitle, artist = old.artist, tags = old.tags)
+            } else readAudioMetadata(context, file)
+        }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, AudioFile::title).thenBy(AudioFile::id))
+        return LibraryState.Results(files, unavailable.toList())
     }
 
     private suspend fun attempt(label: String, block: suspend () -> Unit) {
@@ -53,12 +64,12 @@ internal class LibraryScanner(
 
     private suspend fun tick() {
         currentCoroutineContext().ensureActive()
-        if (++rowsRead % 64 == 0) progress(index.size)
+        if (++rowsRead % 64 == 0) progress(index.size, "Discovering files")
     }
 
     private suspend fun readVolume(volume: String) {
         val collection = MediaStore.Audio.Media.getContentUri(volume)
-        val columns = arrayOf("_id", "_display_name", "title", "artist", "relative_path")
+        val columns = arrayOf("_id", "_display_name", "title", "artist", "relative_path", "_size", "date_modified", "album", "duration")
         query(collection, columns).use { cursor ->
             while (cursor.moveToNext()) {
                 tick()
@@ -67,12 +78,18 @@ internal class LibraryScanner(
                 val folder = cursor.getString(4).orEmpty()
                 val artist = cursor.getString(3)?.takeUnless { it.isBlank() || it == MediaStore.UNKNOWN_STRING }
                 val key = if (filename.isEmpty() || cursor.isNull(4)) uri.toString() else storageKey(volume, folder + filename)
-                index.add(key, AudioFile(uri.toString(), cursor.getString(2), filename, folder, artist))
+                val indexed = buildMap {
+                    cursor.getString(7)?.takeUnless { it == MediaStore.UNKNOWN_STRING }?.let { put("Album", it) }
+                    cursor.getString(8)?.let { put("Duration (ms)", it) }
+                }
+                index.add(key, AudioFile(uri.toString(), cursor.getString(2), filename, folder, artist, indexed,
+                    cursor.getString(5)?.toLongOrNull(), cursor.getString(6)?.toLongOrNull()))
             }
         }
     }
 
-    private val documentColumns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
+    private val documentColumns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE,
+        Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)
 
     private suspend fun readTree(source: ScanSource) {
         val tree = source.uri
@@ -90,7 +107,8 @@ internal class LibraryScanner(
                         if (mime == Document.MIME_TYPE_DIR) {
                             if (nestedFolders) enqueue(ScanDirectory(id, directory.path + name + "/"))
                         } else if (isAudioDocument(name, mime)) {
-                            addDocument(DocumentsContract.buildDocumentUriUsingTree(tree, id), id, name, directory.path)
+                            addDocument(DocumentsContract.buildDocumentUriUsingTree(tree, id), id, name, directory.path,
+                                cursor.getString(3)?.toLongOrNull(), cursor.getString(4)?.toLongOrNull(), source.label)
                         }
                     }
                 }
@@ -100,14 +118,14 @@ internal class LibraryScanner(
     }
 
     private suspend fun readFile(source: ScanSource) {
-        query(source.uri, arrayOf(Document.COLUMN_DISPLAY_NAME)).use { cursor ->
+        query(source.uri, arrayOf(Document.COLUMN_DISPLAY_NAME, Document.COLUMN_SIZE)).use { cursor ->
             check(cursor.moveToFirst())
             val name = cursor.getString(0).orEmpty()
             if (isAudioDocument(name, context.contentResolver.getType(source.uri))) {
                 if (DocumentsContract.isDocumentUri(context, source.uri)) {
-                    addDocument(source.uri, DocumentsContract.getDocumentId(source.uri), name, "")
+                    addDocument(source.uri, DocumentsContract.getDocumentId(source.uri), name, "", cursor.getString(1)?.toLongOrNull(), null, source.label)
                 } else {
-                    index.add(source.uri.toString(), AudioFile(source.uri.toString(), null, name, "", null))
+                    index.add(source.uri.toString(), AudioFile(source.uri.toString(), null, name, "", null, size = cursor.getString(1)?.toLongOrNull(), source = source.label))
                 }
             } else {
                 unavailable += "${source.label} (unsupported file type)"
@@ -115,7 +133,7 @@ internal class LibraryScanner(
         }
     }
 
-    private suspend fun addDocument(uri: Uri, id: String, name: String, folder: String) {
+    private suspend fun addDocument(uri: Uri, id: String, name: String, folder: String, size: Long?, modified: Long?, source: String) {
         val authority = uri.authority.orEmpty()
         var key = documentKey(authority, id)
         var displayFolder = folder
@@ -141,7 +159,7 @@ internal class LibraryScanner(
                 catch (_: RuntimeException) { /* Keep the provider's own identity when MediaStore access is limited. */ }
             }
         }
-        index.add(key, AudioFile(uri.toString(), null, name, displayFolder, null))
+        index.add(key, AudioFile(uri.toString(), null, name, displayFolder, null, size = size, modified = modified, source = source))
     }
 
     // Runs on Dispatchers.IO. Cancellation also interrupts a blocked provider query.

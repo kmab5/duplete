@@ -3,6 +3,7 @@ package com.kmab.duplete
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -42,6 +43,7 @@ fun LibraryScreen(
 ) {
     var showSources by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     val device = granted && settings.deviceAudio
     val canScan = device || sources.isNotEmpty()
     val files = when (state) {
@@ -52,6 +54,7 @@ fun LibraryScreen(
     val visible = remember(files, settings.order, settings.descending) { settings.arrange(files) }
     MaterialTheme(colorScheme = darkColorScheme(primary = lavender, onPrimary = ink, background = ink, onBackground = paper, surface = panel, onSurface = paper, onSurfaceVariant = quiet, secondaryContainer = lavender, onSecondaryContainer = ink, outline = quiet)) {
         if (showSettings) SettingsDialog(settings, onConfigure) { showSettings = false }
+        detailId?.let { id -> files.find { it.id == id }?.let { FileEvidence(it) { detailId = null } } }
         if (showSources) {
             AlertDialog(
                 onDismissRequest = { showSources = false },
@@ -130,7 +133,8 @@ fun LibraryScreen(
                         Spacer(Modifier.height(10.dp))
                     }
                     items(visible, key = { it.id }) { file ->
-                        Row(Modifier.fillMaxWidth().animateItem().animateContentSize().padding(vertical = if (settings.compact) 6.dp else 12.dp)) {
+                        Row(Modifier.fillMaxWidth().animateItem().clickable(onClickLabel = "View metadata") { detailId = file.id }
+                            .animateContentSize().padding(vertical = if (settings.compact) 6.dp else 12.dp)) {
                             if (!settings.compact) {
                                 Box(Modifier.padding(end = 10.dp).background(panel, RoundedCornerShape(8.dp)).padding(7.dp)) {
                                     ActionIcon(R.drawable.ic_note)
@@ -138,8 +142,8 @@ fun LibraryScreen(
                             }
                             Column(Modifier.weight(1f)) {
                                 Text(file.title, color = paper, fontWeight = FontWeight.Medium, fontSize = 17.sp)
-                                AnimatedVisibility(settings.showArtist && file.artist != null) {
-                                    Text(file.artist.orEmpty(), color = lavender, style = MaterialTheme.typography.bodyMedium)
+                                AnimatedVisibility(settings.showArtist && file.name.artist != null) {
+                                    Text(file.name.artist.orEmpty(), color = lavender, style = MaterialTheme.typography.bodyMedium)
                                 }
                                 Text(if (settings.showFolder) file.folder + file.filename else file.filename,
                                     color = quiet, style = MaterialTheme.typography.bodySmall)
@@ -177,7 +181,7 @@ private fun ScanPanel(
         !canScan && !includeDevice -> "Add a folder or individual files to scan."
         !canScan && settingsNeeded -> "Open settings for device audio, or choose a folder in Sources."
         !canScan -> "Allow access to device audio, or add a folder in Sources."
-        state is LibraryState.Scanning -> "${state.found} files read so far."
+        state is LibraryState.Scanning -> "${state.phase} · ${state.found} processed"
         state is LibraryState.Cancelled -> "Start another scan when you’re ready."
         selected > 0 -> (if (device) "Device audio + " else "") + "$selected selected " + if (selected == 1) "source" else "sources"
         state is LibraryState.Results && state.files.isEmpty() -> "Android’s media index has no audio available. Add a song and scan again."

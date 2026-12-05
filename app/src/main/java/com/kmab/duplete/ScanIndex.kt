@@ -31,4 +31,5 @@ internal class ScanIndex {
     val size get() = entries.size
     fun add(key: String, file: AudioFile) { entries.putIfAbsent(key, file) }
     fun sorted() = entries.values.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, AudioFile::title).thenBy(AudioFile::id))
+    fun identified() = entries.map { (key, file) -> file.copy(identity = key) }
 }

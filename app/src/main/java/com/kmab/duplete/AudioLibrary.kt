@@ -21,13 +21,20 @@ data class AudioFile(
     val filename: String,
     val folder: String,
     val artist: String?,
+    val tags: Map<String, String> = emptyMap(),
+    val size: Long? = null,
+    val modified: Long? = null,
+    val identity: String = id,
+    val source: String = "Device audio",
+    val digest: String? = null,
 ) {
-    val title = tagTitle?.takeIf { it.isNotBlank() } ?: filename.ifBlank { "Untitled audio" }
+    internal val name = identifySong(tagTitle, filename, artist)
+    val title = name.title
 }
 
 sealed interface LibraryState {
     data object Ready : LibraryState
-    data class Scanning(val found: Int, val previous: Results?) : LibraryState
+    data class Scanning(val found: Int, val previous: Results?, val phase: String = "Discovering files") : LibraryState
     data class Results(val files: List<AudioFile>, val unavailable: List<String>) : LibraryState
     data object Cancelled : LibraryState
     data class Failed(val message: String) : LibraryState
@@ -123,8 +130,8 @@ class AudioLibrary(application: Application) : AndroidViewModel(application) {
         mutableState.value = LibraryState.Scanning(0, previous)
         job = viewModelScope.launch {
             try {
-                val scanner = LibraryScanner(getApplication(), config.nestedFolders) { found ->
-                    withContext(Dispatchers.Main.immediate) { mutableState.value = LibraryState.Scanning(found, previous) }
+                val scanner = LibraryScanner(getApplication(), config.nestedFolders, previous?.files.orEmpty()) { found, phase ->
+                    withContext(Dispatchers.Main.immediate) { mutableState.value = LibraryState.Scanning(found, previous, phase) }
                 }
                 mutableState.value = withContext(Dispatchers.IO) { scanner.read(device && config.deviceAudio, selected) }
             } catch (error: CancellationException) {
