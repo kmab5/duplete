@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
             val groups by library.groups.collectAsState()
             val overrides by library.overrides.collectAsState()
             LibraryScreen(state, granted, denied, settingsNeeded, sources, settings,
-                groups = groups, overrides = overrides, groupFiles = library::group, separate = library::separate,
+                groups = groups, selection = library.selection, overrides = overrides, groupFiles = library::group, separate = library::separate,
                 reset = library::resetGrouping,
                 onConfigure = { library.configure(it, granted) },
                 onAction = { if (granted || sources.isNotEmpty()) library.scan() else requestDeviceAccess() },

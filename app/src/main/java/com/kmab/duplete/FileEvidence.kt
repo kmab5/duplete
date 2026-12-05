@@ -10,7 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun FileEvidence(file: AudioFile, player: ReviewPlayer, edit: () -> Unit, reset: (() -> Unit)?, dismiss: () -> Unit) {
+internal fun FileEvidence(file: AudioFile, player: ReviewPlayer, selection: ReviewSelection, edit: () -> Unit, reset: (() -> Unit)?, dismiss: () -> Unit) {
     BindListeningFiles(player, file)
     val identity = remember(file) {
         buildMap {
@@ -42,6 +42,7 @@ internal fun FileEvidence(file: AudioFile, player: ReviewPlayer, edit: () -> Uni
             verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Text(file.title, style = MaterialTheme.typography.headlineSmall)
             ListeningControls(player, file)
+            if (selection.groups.any { group -> group.files.any { it.identity == file.identity } }) FileSelectionRow(file, selection)
             EvidenceSection("Identification", identity)
             EvidenceSection("File information", location)
             if (tags.isNotEmpty()) EvidenceSection("Embedded metadata", tags)

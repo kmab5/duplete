@@ -90,15 +90,40 @@ class AudioLibrary(application: Application) : AndroidViewModel(application) {
     }.toMap())
     val overrides = mutableOverrides.asStateFlow()
 
+    private val draftStore = SelectionStore(File(application.noBackupFilesDir, "cleanup.selection"))
+    private val draftWrites = kotlinx.coroutines.channels.Channel<SelectionDraft>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    internal val selection = ReviewSelection(viewModelScope) { draftWrites.trySend(it) }
+    private var draftLoaded = false
+
+    init {
+        viewModelScope.launch {
+            for (draft in draftWrites) {
+                selection.saveFailed = withContext(Dispatchers.IO) {
+                    try { draftStore.write(draft); false } catch (_: IOException) { true }
+                }
+            }
+        }
+    }
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val groups = combine(state.map {
         when (it) {
             is LibraryState.Results -> it.files
-            is LibraryState.Scanning -> it.previous?.files.orEmpty()
-            else -> emptyList()
+            is LibraryState.Scanning -> it.previous?.files
+            else -> null
         }
     }.distinctUntilChanged(), overrides) { files, rules -> files to rules }.mapLatest { (files, rules) ->
-        withContext(Dispatchers.Default) { matchSongs(files, rules) }
+        if (files == null) {
+            selection.hideGroups()
+            return@mapLatest emptyList()
+        }
+        val current = withContext(Dispatchers.Default) { matchSongs(files, rules) }
+        if (!draftLoaded) {
+            selection.restoreDraft(withContext(Dispatchers.IO) { draftStore.read(files) })
+            draftLoaded = true
+        }
+        selection.updateGroups(current)
+        current
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun group(selected: Set<String>, removed: Set<String>) {

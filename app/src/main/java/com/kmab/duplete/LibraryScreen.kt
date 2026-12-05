@@ -34,10 +34,10 @@ private val quiet = Color(0xFFC0B9C6)
 private val panel = Color(0xFF242029)
 
 @Composable
-fun LibraryScreen(
+internal fun LibraryScreen(
     state: LibraryState, granted: Boolean, denied: Boolean, settingsNeeded: Boolean,
     sources: List<ScanSource>, settings: LibrarySettings, onConfigure: (LibrarySettings) -> Unit,
-    groups: List<SongGroup>, overrides: Map<String, String>, groupFiles: (Set<String>, Set<String>) -> Unit,
+    groups: List<SongGroup>, selection: ReviewSelection, overrides: Map<String, String>, groupFiles: (Set<String>, Set<String>) -> Unit,
     separate: (String) -> Unit, reset: (String) -> Unit,
     onAction: () -> Unit, onCancel: () -> Unit,
     onFolder: () -> Unit, onFiles: () -> Unit, onRemove: (ScanSource) -> Unit, onPermission: () -> Unit,
@@ -78,12 +78,12 @@ fun LibraryScreen(
                 groupId = null
                 destination = Destination.Groups
             }) { editing = null }
-            detail != null -> FileEvidence(detail, player, edit = {
+            detail != null -> FileEvidence(detail, player, selection, edit = {
                 editing = arrayListOf(detail.identity)
                 detailId = null
             }, reset = if (detail.identity in overrides) ({ reset(detail.identity); detailId = null }) else null) { detailId = null }
             openGroup != null -> groupScreen.SaveableStateProvider("review") {
-                GroupReview(openGroup, player, { detailId = it.id }, { id ->
+                GroupReview(openGroup, player, selection, { detailId = it.id }, { id ->
                     separate(id)
                     groupId = if (openGroup.files.size > 2) openGroup.files.first { it.identity != id }.identity else null
                 }, { editing = ArrayList(openGroup.files.map { it.identity }) }) { groupId = null }
@@ -174,6 +174,7 @@ fun LibraryScreen(
                                                 Column(Modifier.weight(1f)) { scan() }
                                                 Column(Modifier.weight(1f)) { browse() }
                                             } else { scan(); browse() }
+                                            BatchSelectionPanel(selection)
                                         }
                                     } else LibraryBrowse(tab == Destination.Groups, visible, groups, settings, { detailId = it.id },
                                         { groupId = it.files.first().identity })

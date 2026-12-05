@@ -32,7 +32,7 @@ internal fun GroupRow(group: SongGroup, open: () -> Unit) {
 }
 
 @Composable
-internal fun GroupReview(group: SongGroup, player: ReviewPlayer, inspect: (AudioFile) -> Unit, separate: (String) -> Unit,
+internal fun GroupReview(group: SongGroup, player: ReviewPlayer, selection: ReviewSelection, inspect: (AudioFile) -> Unit, separate: (String) -> Unit,
                          edit: () -> Unit, dismiss: () -> Unit) {
     var comparing by rememberSaveable { mutableStateOf(false) }
     val versionsList = rememberLazyListState()
@@ -42,14 +42,14 @@ internal fun GroupReview(group: SongGroup, player: ReviewPlayer, inspect: (Audio
             if (comparing) TextButton(onClick = dismiss) { Text("Done") }
         }
         Crossfade(comparing, label = "Group comparison") { compare ->
-            if (compare) Column { VersionComparison(group, player) } else {
+            if (compare) Column { VersionComparison(group, player, selection) } else {
                 LazyColumn(state = versionsList, contentPadding = PaddingValues(vertical = 12.dp)) {
                     item {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button({ comparing = true }) { Text("Compare versions") }
                             TextButton(onClick = edit) { Text("Edit group") }
                         }
-                        Spacer(Modifier.height(16.dp))
+                        GroupSelectionPanel(group, selection)
                         ReviewSectionTitle("${group.files.size} versions")
                     }
                     items(group.files, key = { it.identity }) { file ->
@@ -57,12 +57,20 @@ internal fun GroupReview(group: SongGroup, player: ReviewPlayer, inspect: (Audio
                             Text(file.filename, style = MaterialTheme.typography.titleMedium)
                             val credit = listOfNotNull(file.name.artist, file.name.version).joinToString(" · ")
                             if (credit.isNotBlank()) Text(credit, style = MaterialTheme.typography.bodyMedium)
+                            val encoding = remember(file) {
+                                listOfNotNull(file.tags["Codec"] ?: file.tags["Media type"],
+                                    file.tags["Bitrate (bps)"]?.toLongOrNull()?.let { "${it / 1000} kb/s" },
+                                    file.tags["Sample rate (Hz)"]?.let { "$it Hz" },
+                                    file.size?.let { "%,d bytes".format(it) }).joinToString(" · ")
+                            }
+                            if (encoding.isNotBlank()) Text(encoding, style = MaterialTheme.typography.bodySmall)
                             Text(listOfNotNull(file.folder.takeIf { it.isNotBlank() }, file.source).joinToString(" · "),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                             Spacer(Modifier.height(10.dp))
                             Text("Why it matched", style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(group.reasons.getValue(file.identity), style = MaterialTheme.typography.bodyMedium)
+                            FileSelectionRow(file, selection)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TextButton({ inspect(file) }) { Text("File details") }
                                 TextButton({ separate(file.identity) }, colors = ButtonDefaults.textButtonColors(
@@ -78,7 +86,7 @@ internal fun GroupReview(group: SongGroup, player: ReviewPlayer, inspect: (Audio
 }
 
 @Composable
-private fun VersionComparison(group: SongGroup, player: ReviewPlayer) {
+private fun VersionComparison(group: SongGroup, player: ReviewPlayer, selection: ReviewSelection) {
     var firstId by rememberSaveable { mutableStateOf(group.files[0].identity) }
     var secondId by rememberSaveable { mutableStateOf(group.files[1].identity) }
     var differences by rememberSaveable { mutableStateOf(false) }
@@ -104,6 +112,13 @@ private fun VersionComparison(group: SongGroup, player: ReviewPlayer) {
         }
         item { FilterChip(differences, { differences = !differences }, { Text("Differences only") }) }
         item("listening") { ListeningControls(player, first, second) }
+        item("choices") {
+            ReviewSectionTitle("Cleanup selection")
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) { Text("Version A"); FileSelectionRow(first, selection) }
+                Column(Modifier.weight(1f)) { Text("Version B"); FileSelectionRow(second, selection) }
+            }
+        }
         val fields = (a.keys + b.keys).filter { !differences || a[it] != b[it] }
         if (fields.isEmpty()) item { Text("All displayed fields match.") }
         items(fields, key = { it }) { field ->
