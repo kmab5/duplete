@@ -43,7 +43,7 @@ internal class LibraryScanner(
             if (position % 32 == 0) progress(position, "Reading metadata", index.size)
             val old = cached[file.identity]
             if (file.modified != null && file.size != null && old != null && file.size == old.size &&
-                file.modified == old.modified && file.id == old.id && old.tags.isNotEmpty()) {
+                file.modified == old.modified && file.id == old.id && old.tags.containsKey("Codec")) {
                 file.copy(tagTitle = old.tagTitle, artist = old.artist, tags = old.tags)
             } else readAudioMetadata(context, file)
         }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, AudioFile::title).thenBy(AudioFile::id))

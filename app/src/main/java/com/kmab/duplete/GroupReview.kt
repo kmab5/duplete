@@ -32,7 +32,7 @@ internal fun GroupRow(group: SongGroup, open: () -> Unit) {
 }
 
 @Composable
-internal fun GroupReview(group: SongGroup, inspect: (AudioFile) -> Unit, separate: (String) -> Unit,
+internal fun GroupReview(group: SongGroup, player: ReviewPlayer, inspect: (AudioFile) -> Unit, separate: (String) -> Unit,
                          edit: () -> Unit, dismiss: () -> Unit) {
     var comparing by rememberSaveable { mutableStateOf(false) }
     val versionsList = rememberLazyListState()
@@ -42,7 +42,7 @@ internal fun GroupReview(group: SongGroup, inspect: (AudioFile) -> Unit, separat
             if (comparing) TextButton(onClick = dismiss) { Text("Done") }
         }
         Crossfade(comparing, label = "Group comparison") { compare ->
-            if (compare) Column { VersionComparison(group) } else {
+            if (compare) Column { VersionComparison(group, player) } else {
                 LazyColumn(state = versionsList, contentPadding = PaddingValues(vertical = 12.dp)) {
                     item {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -78,12 +78,13 @@ internal fun GroupReview(group: SongGroup, inspect: (AudioFile) -> Unit, separat
 }
 
 @Composable
-private fun VersionComparison(group: SongGroup) {
+private fun VersionComparison(group: SongGroup, player: ReviewPlayer) {
     var firstId by rememberSaveable { mutableStateOf(group.files[0].identity) }
     var secondId by rememberSaveable { mutableStateOf(group.files[1].identity) }
     var differences by rememberSaveable { mutableStateOf(false) }
     val first = group.files.find { it.identity == firstId } ?: group.files.first()
     val second = group.files.find { it.identity == secondId && it != first } ?: group.files.first { it != first }
+    BindListeningFiles(player, first, second)
     val a = remember(first) { first.comparisonFields() }
     val b = remember(second) { second.comparisonFields() }
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -102,6 +103,7 @@ private fun VersionComparison(group: SongGroup) {
             }
         }
         item { FilterChip(differences, { differences = !differences }, { Text("Differences only") }) }
+        item("listening") { ListeningControls(player, first, second) }
         val fields = (a.keys + b.keys).filter { !differences || a[it] != b[it] }
         if (fields.isEmpty()) item { Text("All displayed fields match.") }
         items(fields, key = { it }) { field ->

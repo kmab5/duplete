@@ -49,6 +49,7 @@ fun LibraryScreen(
     var editing by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
     var destination by rememberSaveable { mutableStateOf(Destination.Library) }
     val pages = rememberSaveableStateHolder()
+    val player = rememberReviewPlayer()
     BackHandler(destination != Destination.Library && !showSources && !showSettings && detailId == null && groupId == null && editing == null) {
         destination = Destination.Library
     }
@@ -77,12 +78,12 @@ fun LibraryScreen(
                 groupId = null
                 destination = Destination.Groups
             }) { editing = null }
-            detail != null -> FileEvidence(detail, edit = {
+            detail != null -> FileEvidence(detail, player, edit = {
                 editing = arrayListOf(detail.identity)
                 detailId = null
             }, reset = if (detail.identity in overrides) ({ reset(detail.identity); detailId = null }) else null) { detailId = null }
             openGroup != null -> groupScreen.SaveableStateProvider("review") {
-                GroupReview(openGroup, { detailId = it.id }, { id ->
+                GroupReview(openGroup, player, { detailId = it.id }, { id ->
                     separate(id)
                     groupId = if (openGroup.files.size > 2) openGroup.files.first { it.identity != id }.identity else null
                 }, { editing = ArrayList(openGroup.files.map { it.identity }) }) { groupId = null }

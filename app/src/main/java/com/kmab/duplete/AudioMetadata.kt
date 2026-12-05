@@ -2,7 +2,10 @@ package com.kmab.duplete
 
 import android.content.Context
 import android.media.MediaMetadataRetriever
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
+import android.os.Build
 import java.io.DataInputStream
 import java.io.InputStream
 import java.nio.charset.Charset
@@ -21,10 +24,37 @@ internal fun readAudioMetadata(context: Context, file: AudioFile): AudioFile {
             for ((label, key) in metadataKeys) {
                 reader.extractMetadata(key)?.takeIf(String::isNotBlank)?.let { tags.putIfAbsent(label, it) }
             }
+            if (Build.VERSION.SDK_INT >= 31) {
+                reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE)?.toIntOrNull()
+                    ?.takeIf { it > 0 }?.let { tags["Bit depth"] = it.toString() }
+            }
         }
     } catch (_: Exception) { /* Retain index, ID3 and filename evidence when decoding is unsupported. */ }
+    readEncoding(context, uri, tags)
     file.tags.forEach { (key, value) -> tags.putIfAbsent(key, value) }
     return file.copy(tagTitle = tags["Title"] ?: file.tagTitle, artist = tags["Artist"] ?: file.artist, tags = tags)
+}
+
+private fun readEncoding(context: Context, uri: Uri, tags: MutableMap<String, String>) {
+    val extractor = MediaExtractor()
+    try {
+        extractor.setDataSource(context, uri, null)
+        for (index in 0 until extractor.trackCount) {
+            val track = extractor.getTrackFormat(index)
+            val mime = track.getString(MediaFormat.KEY_MIME) ?: continue
+            if (!mime.startsWith("audio/")) continue
+            tags["Codec"] = mime
+            for ((key, label) in listOf(MediaFormat.KEY_SAMPLE_RATE to "Sample rate (Hz)",
+                MediaFormat.KEY_CHANNEL_COUNT to "Channels", MediaFormat.KEY_BIT_RATE to "Bitrate (bps)")) {
+                if (track.containsKey(key)) track.getInteger(key).takeIf { it > 0 }?.let { tags[label] = it.toString() }
+            }
+            break
+        }
+    } catch (_: Exception) {
+        // A provider or unsupported container can supply tags without exposing an audio track format.
+    } finally {
+        extractor.release()
+    }
 }
 
 private val metadataKeys = mapOf(

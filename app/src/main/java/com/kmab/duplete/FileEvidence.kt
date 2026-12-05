@@ -10,7 +10,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun FileEvidence(file: AudioFile, edit: () -> Unit, reset: (() -> Unit)?, dismiss: () -> Unit) {
+internal fun FileEvidence(file: AudioFile, player: ReviewPlayer, edit: () -> Unit, reset: (() -> Unit)?, dismiss: () -> Unit) {
+    BindListeningFiles(player, file)
     val identity = remember(file) {
         buildMap {
             put("Title identified from", file.name.origin)
@@ -40,6 +41,7 @@ internal fun FileEvidence(file: AudioFile, edit: () -> Unit, reset: (() -> Unit)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Text(file.title, style = MaterialTheme.typography.headlineSmall)
+            ListeningControls(player, file)
             EvidenceSection("Identification", identity)
             EvidenceSection("File information", location)
             if (tags.isNotEmpty()) EvidenceSection("Embedded metadata", tags)

@@ -1,4 +1,4 @@
-"""Run the Sprint 1 UI checks on a fresh, English-language CI emulator."""
+"""Exercise library, comparison and review flows on a fresh English-language CI emulator."""
 
 import re
 import struct
@@ -22,7 +22,7 @@ def screen():
     return ET.fromstring(snapshot) if snapshot.strip() else ET.Element("hierarchy")
 
 
-def node(*, text=None, resource=None, description=None):
+def node(*, text=None, resource=None, description=None, scroll=False):
     deadline = time.monotonic() + 45
     while time.monotonic() < deadline:
         tree = screen()
@@ -35,6 +35,13 @@ def node(*, text=None, resource=None, description=None):
                 return element
             if description and element.get("content-desc") == description:
                 return element
+        if scroll:
+            scroller = tree.find(".//node[@scrollable='true']")
+            if scroller is not None:
+                left, top, right, bottom = map(int, re.findall(r"\d+", scroller.attrib["bounds"]))
+                x = str((left + right) // 2)
+                margin = (bottom - top) // 5
+                adb("shell", "input", "swipe", x, str(bottom - margin), x, str(top + margin), "350")
         time.sleep(0.4)
     raise AssertionError(f"Missing {text or resource!r}. Last screen: {ET.tostring(tree, encoding='unicode')}")
 
@@ -100,10 +107,14 @@ def test_document_sources(indexed_file):
     node(text="2 audio files")
     tap(text="Review song groups")
     tap(text="2 versions")
-    node(text="Exact file copy · full SHA-256 matches")
     tap(text="Compare versions")
     node(text="Why these versions match")
+    node(text="Exact file copy · full SHA-256 matches")
     tap(text="Differences only")
+    tap(text="Listen to B", scroll=True)
+    tap(text="Play", scroll=True)
+    tap(text="Pause")
+    tap(description="Forward five seconds")
     tap(text="Done")
     adb("shell", "input", "keyevent", "4")
     tap(text="Sources")
@@ -146,7 +157,7 @@ def main():
         fixture = Path(temp, filename)
         with wave.open(str(fixture), "wb") as audio:
             audio.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
-            audio.writeframes(struct.pack("<h", 0) * 8000)
+            audio.writeframes(struct.pack("<h", 0) * 8000 * 60)
         adb("shell", "mkdir", "-p", "/sdcard/" + directory)
         adb("push", str(fixture), remote)
     # Wait for the scanner to finish rather than racing its asynchronous broadcast.
