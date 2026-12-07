@@ -103,24 +103,27 @@ internal class ReviewSelection(private val scope: CoroutineScope, private val sa
 }
 
 @Composable
-internal fun BatchSelectionPanel(selection: ReviewSelection) {
+internal fun BatchSelectionPanel(selection: ReviewSelection, cleanup: () -> Unit) {
     if (selection.groups.isEmpty()) return
     var reviewing by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     Column {
         SelectionPanel("Selection across all groups", selection.groups, selection)
+        if (selection.draft.selected.isNotEmpty()) Button(onClick = cleanup) { Text("Preview cleanup") }
         TextButton({ reviewing = true }) { Text("Review choices") }
     }
-    if (reviewing) ReviewChoices(selection) { reviewing = false }
+    if (reviewing) ReviewChoices(selection, { reviewing = false; cleanup() }) { reviewing = false }
 }
 
 @Composable
-private fun ReviewChoices(selection: ReviewSelection, dismiss: () -> Unit) {
+private fun ReviewChoices(selection: ReviewSelection, cleanup: () -> Unit, dismiss: () -> Unit) {
     var showMarked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
     val files = remember(selection.groups) { selection.groups.flatMap { it.files } }
     val selected = selection.draft.selected
     val shown = remember(files, selected, showMarked) { files.filter { (it.identity in selected) == showMarked } }
     ReviewPage(dismiss) {
-        ReviewHeader("Review choices", dismiss)
+        ReviewHeader("Review choices", dismiss) {
+            if (selected.isNotEmpty()) TextButton(cleanup) { Text("Preview cleanup") }
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(showMarked, { showMarked = true }, { Text("Marked (${selected.size})") })
             FilterChip(!showMarked, { showMarked = false }, { Text("Keeping (${files.size - selected.size})") })

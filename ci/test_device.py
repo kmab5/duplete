@@ -142,6 +142,22 @@ def test_document_sources(indexed_file):
     launch()
     node(text="1 audio file")
     print("Passed library restoration after process death and in-place APK replacement.")
+    tap(description="Settings")
+    tap(text="Include subfolders of selected folders")
+    tap(text="Done")
+    node(text="2 audio files")
+    tap(text="Keep best per take", scroll=True)
+    tap(text="Preview cleanup", scroll=True)
+    # This hidden-from-MediaStore tree contains only the two disposable fixtures.
+    tap(text="Review permanent deletion (1)")
+    tap(text="Cancel")
+    assert len(adb("shell", "find", root, "-name", "Track.wav").splitlines()) == 2
+    tap(text="Review permanent deletion (1)")
+    tap(text="Delete permanently")
+    node(text="1 file outcomes")
+    tap(text="Done")
+    node(text="1 audio file")
+    assert len(adb("shell", "find", root, "-name", "Track.wav").splitlines()) == 1
 
 
 def main():
@@ -184,6 +200,8 @@ def main():
         node(text="1 audio file")
         tap(text="Browse all audio")
         node(text=directory + filename)
+        tap(description="Play " + filename)
+        tap(description="Pause " + filename)
         adb("shell", "input", "keyevent", "4")
 
     adb("shell", "settings", "put", "system", "accelerometer_rotation", "0")

@@ -64,6 +64,19 @@ internal class ReviewPlayer(private val context: Context) {
         handler.post { if (owner === token) clearSession() }
     }
 
+    fun toggleFromList(token: Any, uri: String) {
+        handler.post {
+            if (owner === token && current.uri == uri) {
+                toggleCurrent()
+            } else {
+                owner = token
+                files = listOf(uri)
+                reset()
+                load(uri, 0, true)
+            }
+        }
+    }
+
     fun clear() { handler.post { clearSession() } }
 
     private fun clearSession() {
@@ -145,7 +158,11 @@ internal class ReviewPlayer(private val context: Context) {
     }
 
     fun toggle(uri: String) { handler.post {
-        if (uri != current.uri) return@post
+        if (uri == current.uri) toggleCurrent()
+    } }
+
+    private fun toggleCurrent() {
+        val uri = current.uri ?: return
         guarded {
             when {
                 current.wantsPlay -> pauseInternal()
@@ -157,7 +174,7 @@ internal class ReviewPlayer(private val context: Context) {
                 }
             }
         }
-    } }
+    }
 
     fun seek(uri: String, position: Long) { handler.post {
         if (uri == current.uri && current.ready) guarded { seekInternal(position) }

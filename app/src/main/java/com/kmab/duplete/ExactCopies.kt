@@ -22,19 +22,23 @@ internal suspend fun verifyCopies(
         if (checked++ % 8 == 0) progress(checked - 1, candidates)
         val hash = try {
             open(file)?.use { input ->
-                val digest = MessageDigest.getInstance("SHA-256")
-                var total = 0L
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val n = input.read(buffer)
-                    if (n <= 0) break
-                    digest.update(buffer, 0, n)
-                    total += n
-                }
-                if (total == size) digest.digest().joinToString("") { "%02x".format(it) } else null
+                input.checkedDigest(size, buffer)
             }
         } catch (_: IOException) { null }
         catch (_: SecurityException) { null }
         file.copy(digest = hash)
     }
+}
+
+internal suspend fun InputStream.checkedDigest(size: Long?, buffer: ByteArray = ByteArray(64 * 1024)): String? {
+    val digest = MessageDigest.getInstance("SHA-256")
+    var total = 0L
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        val n = read(buffer)
+        if (n <= 0) break
+        digest.update(buffer, 0, n)
+        total += n
+    }
+    return if (total == size) digest.digest().joinToString("") { "%02x".format(it) } else null
 }

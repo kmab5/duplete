@@ -43,6 +43,7 @@ internal fun GroupReview(group: SongGroup, player: ReviewPlayer, selection: Revi
         }
         Crossfade(comparing, label = "Group comparison") { compare ->
             if (compare) Column { VersionComparison(group, player, selection) } else {
+                val playback = rememberListPlayback(player, group.files)
                 LazyColumn(state = versionsList, contentPadding = PaddingValues(vertical = 12.dp)) {
                     item {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -54,7 +55,11 @@ internal fun GroupReview(group: SongGroup, player: ReviewPlayer, selection: Revi
                     }
                     items(group.files, key = { it.identity }) { file ->
                         Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)) {
-                            Text(file.filename, style = MaterialTheme.typography.titleMedium)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ListPlayButton(playback, file)
+                                Text(file.filename, style = MaterialTheme.typography.titleMedium)
+                            }
+                            ListPlaybackError(playback, file)
                             val credit = listOfNotNull(file.name.artist, file.name.version).joinToString(" · ")
                             if (credit.isNotBlank()) Text(credit, style = MaterialTheme.typography.bodyMedium)
                             val encoding = remember(file) {

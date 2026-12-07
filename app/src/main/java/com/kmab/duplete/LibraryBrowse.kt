@@ -1,6 +1,5 @@
 package com.kmab.duplete
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -8,7 +7,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -27,7 +25,7 @@ internal enum class Destination(val title: String, val icon: Int) {
 
 @Composable
 internal fun LibraryBrowse(groupsTab: Boolean, files: List<AudioFile>, groups: List<SongGroup>,
-                           settings: LibrarySettings, openFile: (AudioFile) -> Unit, openGroup: (SongGroup) -> Unit) {
+                           settings: LibrarySettings, player: ReviewPlayer, openFile: (AudioFile) -> Unit, openGroup: (SongGroup) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("All") }
     var requested by rememberSaveable { mutableIntStateOf(0) }
@@ -45,6 +43,8 @@ internal fun LibraryBrowse(groupsTab: Boolean, files: List<AudioFile>, groups: L
         }
     }
     val page = BrowsePage(if (groupsTab) matchingGroups.size else matchingFiles.size, requested, settings.pageSize)
+    val pageFiles = if (groupsTab) emptyList() else matchingFiles.subList(page.start, page.end)
+    val playback = rememberListPlayback(player, pageFiles)
     val list = rememberLazyListState()
     var pendingJump by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(page.index, pendingJump) {
@@ -105,16 +105,17 @@ internal fun LibraryBrowse(groupsTab: Boolean, files: List<AudioFile>, groups: L
             }) {
                 if (groupsTab) items(matchingGroups.subList(page.start, page.end), key = { it.files.first().identity }) { group ->
                     GroupRow(group) { openGroup(group) }
-                } else items(matchingFiles.subList(page.start, page.end), key = { it.id }) { file ->
-                    Row(Modifier.fillMaxWidth().animateItem().clickable { openFile(file) }
+                } else items(pageFiles, key = { it.id }) { file ->
+                    Row(Modifier.fillMaxWidth().animateItem().clickable(onClickLabel = "Open file details") { openFile(file) }
                         .padding(vertical = if (settings.compact) 7.dp else 14.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (!settings.compact) Box(Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp)).padding(9.dp)) { ActionIcon(R.drawable.ic_note) }
+                        ListPlayButton(playback, file)
                         Column(Modifier.weight(1f)) {
                             Text(file.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             if (settings.showArtist) file.name.artist?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                             Text(if (settings.showFolder) file.folder + file.filename else file.filename, style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            ListPlaybackError(playback, file)
                         }
                         ActionIcon(R.drawable.ic_next)
                     }

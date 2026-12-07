@@ -25,6 +25,9 @@ internal val audioPermission: String get() = if (Build.VERSION.SDK_INT >= 33) Ma
 
 class MainActivity : ComponentActivity() {
     private val library: AudioLibrary by viewModels()
+    private val trashFiles = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        library.cleanup.trashResult(it.resultCode == RESULT_OK)
+    }
     private var granted by mutableStateOf(false)
     private var settingsNeeded by mutableStateOf(false)
     private var denied by mutableStateOf(false)
@@ -77,7 +80,11 @@ class MainActivity : ComponentActivity() {
                 onFiles = { chooseFiles.launch(arrayOf("*/*")) },
                 onRemove = { library.remove(it, granted) },
                 onPermission = ::requestDeviceAccess,
+                onCleanup = { library.cleanup.open(groups, library.selection.draft) },
             )
+            CleanupScreen(library.cleanup) { request ->
+                trashFiles.launch(androidx.activity.result.IntentSenderRequest.Builder(request.intentSender).build())
+            }
         }
     }
 

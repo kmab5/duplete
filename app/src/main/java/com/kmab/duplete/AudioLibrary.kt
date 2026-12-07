@@ -89,6 +89,7 @@ class AudioLibrary(application: Application) : AndroidViewModel(application) {
         (token as? String)?.let { id to it }
     }.toMap())
     val overrides = mutableOverrides.asStateFlow()
+    internal val cleanup = CleanupController(AndroidCleanup(application), viewModelScope) { scan() }
 
     private val draftStore = SelectionStore(File(application.noBackupFilesDir, "cleanup.selection"))
     private val draftWrites = kotlinx.coroutines.channels.Channel<SelectionDraft>(kotlinx.coroutines.channels.Channel.CONFLATED)
@@ -202,7 +203,11 @@ class AudioLibrary(application: Application) : AndroidViewModel(application) {
             for (uri in uris.distinct()) {
                 val label = withContext(Dispatchers.IO) {
                     try {
-                        resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        try {
+                            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                        } catch (_: SecurityException) {
+                            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
                     } catch (_: SecurityException) {
                         return@withContext null
                     }
@@ -240,7 +245,11 @@ class AudioLibrary(application: Application) : AndroidViewModel(application) {
 
     fun remove(source: ScanSource, device: Boolean) {
         try {
-            resolver.releasePersistableUriPermission(source.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            resolver.persistedUriPermissions.firstOrNull { it.uri == source.uri }?.let { grant ->
+                val flags = (if (grant.isReadPermission) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
+                    (if (grant.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+                resolver.releasePersistableUriPermission(source.uri, flags)
+            }
         } catch (_: SecurityException) { /* The grant may have already been revoked. */ }
         preferences.edit().remove(source.uri.toString()).apply()
         mutableSources.value = savedSources()

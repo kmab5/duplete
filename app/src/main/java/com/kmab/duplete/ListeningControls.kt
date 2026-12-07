@@ -60,6 +60,46 @@ internal fun BindListeningFiles(player: ReviewPlayer, first: AudioFile, second: 
     }
 }
 
+internal class ListPlayback(private val player: ReviewPlayer, val state: State<ListeningState>) {
+    fun toggle(file: AudioFile) = player.toggleFromList(this, file.id)
+    fun close() = player.unbind(this)
+}
+
+@Composable
+internal fun rememberListPlayback(player: ReviewPlayer, files: List<AudioFile>): ListPlayback {
+    val state = player.state.collectAsState()
+    val session = remember(player, files) { ListPlayback(player, state) }
+    DisposableEffect(session) { onDispose { session.close() } }
+    return session
+}
+
+@Composable
+internal fun ListPlayButton(playback: ListPlayback, file: AudioFile) {
+    val action by remember(playback, file.id) {
+        derivedStateOf {
+            val state = playback.state.value
+            when {
+                state.uri != file.id -> "Play"
+                state.error != null -> "Retry"
+                state.wantsPlay -> "Pause"
+                else -> "Play"
+            }
+        }
+    }
+    IconButton(onClick = { playback.toggle(file) }) {
+        ActionIcon(if (action == "Pause") R.drawable.ic_listen_pause else R.drawable.ic_listen_play,
+            "$action ${file.filename}")
+    }
+}
+
+@Composable
+internal fun ListPlaybackError(playback: ListPlayback, file: AudioFile) {
+    val error by remember(playback, file.id) {
+        derivedStateOf { playback.state.value.takeIf { it.uri == file.id }?.error }
+    }
+    error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+}
+
 @Composable
 internal fun ListeningControls(player: ReviewPlayer, first: AudioFile, second: AudioFile? = null) {
     val state by player.state.collectAsState()

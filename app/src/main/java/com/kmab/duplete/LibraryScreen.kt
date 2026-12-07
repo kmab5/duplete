@@ -41,6 +41,7 @@ internal fun LibraryScreen(
     separate: (String) -> Unit, reset: (String) -> Unit,
     onAction: () -> Unit, onCancel: () -> Unit,
     onFolder: () -> Unit, onFiles: () -> Unit, onRemove: (ScanSource) -> Unit, onPermission: () -> Unit,
+    onCleanup: () -> Unit,
 ) {
     var showSources by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -174,9 +175,9 @@ internal fun LibraryScreen(
                                                 Column(Modifier.weight(1f)) { scan() }
                                                 Column(Modifier.weight(1f)) { browse() }
                                             } else { scan(); browse() }
-                                            BatchSelectionPanel(selection)
+                                            BatchSelectionPanel(selection, onCleanup)
                                         }
-                                    } else LibraryBrowse(tab == Destination.Groups, visible, groups, settings, { detailId = it.id },
+                                    } else LibraryBrowse(tab == Destination.Groups, visible, groups, settings, player, { detailId = it.id },
                                         { groupId = it.files.first().identity })
                                 }
                             }
