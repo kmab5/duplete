@@ -17,7 +17,7 @@ private fun codec(value: String?): Encoding? = when (value?.lowercase(Locale.ROO
     "audio/flac", "audio/x-flac" -> Encoding("FLAC", true)
     "audio/alac", "audio/x-alac" -> Encoding("ALAC", true)
     "audio/raw" -> Encoding("PCM", true)
-    "audio/mpeg", "audio/mp3" -> Encoding("MPEG audio", false)
+    "audio/mpeg", "audio/mp3" -> Encoding("MP3", false)
     "audio/mp4a-latm", "audio/aac", "audio/aac-adts" -> Encoding("AAC", false)
     "audio/opus" -> Encoding("Opus", false)
     "audio/vorbis" -> Encoding("Vorbis", false)

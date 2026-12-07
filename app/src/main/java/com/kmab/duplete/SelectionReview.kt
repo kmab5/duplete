@@ -2,14 +2,14 @@ package com.kmab.duplete
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -114,80 +114,6 @@ internal class ReviewSelection(private val scope: CoroutineScope, private val sa
     }
 }
 
-@Composable
-internal fun BatchSelectionPanel(selection: ReviewSelection, cleanup: () -> Unit) {
-    if (selection.groups.isEmpty()) return
-    var reviewing by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    Column {
-        SelectionPanel("Selection across all groups", selection.groups, selection)
-        if (selection.draft.selected.isNotEmpty()) Button(onClick = cleanup) { Text("Preview cleanup") }
-        TextButton({ reviewing = true }) { Text("Review choices") }
-    }
-    if (reviewing) ReviewChoices(selection, { reviewing = false; cleanup() }) { reviewing = false }
-}
-
-@Composable
-private fun ReviewChoices(selection: ReviewSelection, cleanup: () -> Unit, dismiss: () -> Unit) {
-    var showMarked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
-    val files = remember(selection.groups) { selection.groups.flatMap { it.files } }
-    val selected = selection.draft.selected
-    val shown = remember(files, selected, showMarked) { files.filter { (it.identity in selected) == showMarked } }
-    ReviewPage(dismiss) {
-        ReviewHeader("Review choices", dismiss) {
-            if (selected.isNotEmpty()) TextButton(cleanup) { Text("Preview cleanup") }
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(showMarked, { showMarked = true }, { Text("Marked (${selected.size})") })
-            FilterChip(!showMarked, { showMarked = false }, { Text("Keeping (${files.size - selected.size})") })
-        }
-        if (shown.isEmpty()) Text(if (showMarked) "No files marked for cleanup." else "No grouped files remain.")
-        LazyColumn {
-            items(shown, key = { it.identity }) { file ->
-                Column(Modifier.padding(vertical = 8.dp)) {
-                    Text(file.filename, style = MaterialTheme.typography.titleMedium)
-                    Text(file.folder.ifBlank { file.source }, style = MaterialTheme.typography.bodySmall)
-                    FileSelectionRow(file, selection)
-                }
-                HorizontalDivider()
-            }
-        }
-    }
-}
-
-@Composable
-internal fun GroupSelectionPanel(group: SongGroup, selection: ReviewSelection) {
-    SelectionPanel("Selection in this group", remember(group) { listOf(group) }, selection)
-}
-
-@Composable
-private fun SelectionPanel(title: String, groups: List<SongGroup>, selection: ReviewSelection) {
-    val sizes = remember(groups) { SelectionSizes(groups) }
-    val selected = selection.draft.selected
-    val summary = remember(sizes, selected) {
-        val (marked, remaining, bytes, unknown) = sizes.count(selected)
-        buildString {
-            append("$marked marked for cleanup · $remaining remain")
-            if (marked > 0) {
-                append("\n")
-                if (unknown < marked) append("%,d bytes".format(bytes))
-                if (unknown in 1 until marked) append(" + ")
-                if (unknown > 0) append("$unknown with unknown size")
-            }
-        }
-    }
-    Column(Modifier.fillMaxWidth().animateContentSize().padding(vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        ReviewSectionTitle(title)
-        Text(summary, style = MaterialTheme.typography.bodyMedium)
-        if (selection.applying) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        if (selection.saveFailed) Text("Android couldn’t save these choices for the next launch.")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ selection.apply(groups, KeeperMode.PER_TAKE) }) { Text("Keep best per take") }
-            OutlinedButton({ selection.apply(groups, KeeperMode.PER_SONG) }) { Text("Keep one per song") }
-            TextButton({ selection.clear(groups) }) { Text("Reset selection") }
-        }
-    }
-}
 
 internal data class SelectionTotals(val marked: Int, val remaining: Int, val bytes: Long, val unknown: Int)
 
@@ -214,17 +140,88 @@ internal class SelectionSizes(groups: List<SongGroup>) {
 }
 
 @Composable
-internal fun FileSelectionRow(file: AudioFile, selection: ReviewSelection) {
-    val marked = file.identity in selection.draft.selected
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-        .toggleable(marked, role = Role.Checkbox) { selection.toggle(file) },
-        verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(marked, onCheckedChange = null)
-        Spacer(Modifier.width(12.dp))
-        Column {
-            Text(if (marked) "Marked for cleanup" else "Keep file", style = MaterialTheme.typography.labelLarge)
-            selection.reason(file)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+private fun Figure(value: String, label: String, modifier: Modifier = Modifier, tone: androidx.compose.ui.graphics.Color = colors.text) {
+    Column(modifier) {
+        Text(value, style = Type.stat, color = tone, maxLines = 1)
+        Text(label, style = Type.small, color = colors.muted)
+    }
+}
+
+/**
+ * What is marked, what it frees and what stays, with the two ways of choosing keepers.
+ * The filled button is always the next step: choose keepers first, then preview the cleanup.
+ */
+@Composable
+internal fun ChoicePanel(groups: List<SongGroup>, selection: ReviewSelection, cleanup: () -> Unit,
+                         modifier: Modifier = Modifier, explain: Boolean = false, review: (() -> Unit)? = null) {
+    val sizes = remember(groups) { SelectionSizes(groups) }
+    val selected = selection.draft.selected
+    val totals = remember(sizes, selected) { sizes.count(selected) }
+    Column(modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Figure("%,d".format(totals.marked), "marked", Modifier.weight(1f), if (totals.marked > 0) colors.remove else colors.text)
+            Figure(if (totals.marked == 0) "0" else if (totals.unknown == totals.marked) "?" else fileSize(totals.bytes),
+                if (totals.unknown in 1 until totals.marked) "freed, ${totals.unknown} unknown" else "freed", Modifier.weight(1.3f))
+            Figure("%,d".format(totals.remaining), "stay", Modifier.weight(1f), colors.keep)
+        }
+        if (selection.applying) LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp), color = colors.accent, trackColor = colors.line)
+        if (selection.saveFailed) Notice("Android couldn’t save these choices for the next launch.", icon = R.drawable.ic_alert, tone = colors.open)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (totals.marked > 0) {
+                PrimaryButton("preview cleanup", cleanup, icon = R.drawable.ic_trash)
+                SecondaryButton("keep best per take", { selection.apply(groups, KeeperMode.PER_TAKE) })
+            } else PrimaryButton("keep best per take", { selection.apply(groups, KeeperMode.PER_TAKE) })
+            SecondaryButton("keep one per song", { selection.apply(groups, KeeperMode.PER_SONG) })
+        }
+        if (explain) Text("Best per take keeps the strongest copy of each recording and leaves live takes, covers and remasters alone. " +
+            "One per song keeps a single file for the whole group.", style = Type.small, color = colors.muted)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (review != null) QuietButton("review choices", review)
+            if (totals.marked > 0 || selection.draft.overrides.isNotEmpty()) QuietButton("reset selection", { selection.clear(groups) }, muted = true)
         }
     }
-    if (selection.isTied(file)) TextButton({ selection.resolve(file) }) { Text("Use as keeper for this tie") }
+}
+
+/** One file's fate, the reason behind it, and the tie-break when the evidence can't decide. */
+@Composable
+internal fun FileChoice(file: AudioFile, selection: ReviewSelection, modifier: Modifier = Modifier) {
+    val marked = file.identity in selection.draft.selected
+    val tied = selection.isTied(file)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically) {
+            KeepSwitch(marked, { selection.toggle(file) })
+            if (tied) SecondaryButton("keep this one", { selection.resolve(file) })
+        }
+        if (tied) VerdictTag(Verdict.Choose)
+        selection.reason(file)?.let { Evidence(it, style = Type.small, color = colors.muted) }
+    }
+}
+
+@Composable
+internal fun ChoicesPage(selection: ReviewSelection, cleanup: () -> Unit, back: () -> Unit) {
+    var showMarked by rememberSaveable { mutableStateOf(true) }
+    val files = remember(selection.groups) { selection.groups.flatMap { it.files } }
+    val selected = selection.draft.selected
+    val shown = remember(files, selected, showMarked) { files.filter { (it.identity in selected) == showMarked } }
+    Page("review choices", back) {
+        Row(Modifier.padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Choice(showMarked, "marked (${selected.size})") { showMarked = true }
+            Choice(!showMarked, "keeping (${files.size - selected.size})") { showMarked = false }
+        }
+        if (shown.isEmpty()) Notice(if (showMarked) "Nothing is marked for cleanup yet. Choose keepers from the library or inside a group."
+            else "Every grouped file is marked for cleanup.")
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
+            items(shown, key = { it.identity }) { file ->
+                Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(file.filename, style = Type.title, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(file.location(), style = Type.small, color = colors.muted)
+                    Measurements(file.measurements())
+                    FileChoice(file, selection, Modifier.padding(top = 6.dp))
+                }
+                Rule()
+            }
+        }
+        if (selected.isNotEmpty()) PrimaryButton("preview cleanup", cleanup, Modifier.fillMaxWidth().padding(vertical = 12.dp), icon = R.drawable.ic_trash)
+    }
 }

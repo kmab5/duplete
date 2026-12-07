@@ -52,6 +52,9 @@ android {
 }
 kotlin { jvmToolchain(17) }
 
+// Screen render tests draw the real fonts, icons and themes on the JVM.
+android.testOptions.unitTests.isIncludeAndroidResources = true
+
 // Local phone handoff. Keep previously tested versions available in the workspace.
 tasks.register("phoneApk") {
     dependsOn("assembleRelease")

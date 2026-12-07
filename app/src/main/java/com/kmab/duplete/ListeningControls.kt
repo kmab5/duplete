@@ -7,31 +7,30 @@ import android.content.IntentFilter
 import android.media.AudioManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 
+/** The player outlives rotation. It still goes quiet when the app leaves the screen or headphones unplug. */
 @Composable
-internal fun rememberReviewPlayer(): ReviewPlayer {
+internal fun PausePlayerOffscreen(player: ReviewPlayer) {
     val context = LocalContext.current.applicationContext
     val lifecycle = (LocalActivity.current as ComponentActivity).lifecycle
-    val player = remember(context, lifecycle) { ReviewPlayer(context) }
-    DisposableEffect(player) {
+    DisposableEffect(player, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) player.pause()
         }
@@ -46,10 +45,8 @@ internal fun rememberReviewPlayer(): ReviewPlayer {
         onDispose {
             lifecycle.removeObserver(observer)
             context.unregisterReceiver(receiver)
-            player.close()
         }
     }
-    return player
 }
 
 // Keep this binding in the review itself so scrolling a lazy player row offscreen preserves playback.
@@ -76,6 +73,7 @@ internal fun rememberListPlayback(player: ReviewPlayer, files: List<AudioFile>):
     return session
 }
 
+/** Round play control for a list row. The row that is playing fills with the accent. */
 @Composable
 internal fun ListPlayButton(playback: ListPlayback, file: AudioFile) {
     val action by remember(playback, file.id) {
@@ -89,18 +87,27 @@ internal fun ListPlayButton(playback: ListPlayback, file: AudioFile) {
             }
         }
     }
-    IconButton(onClick = { playback.toggle(file) }) {
-        ActionIcon(if (action == "Pause") R.drawable.ic_listen_pause else R.drawable.ic_listen_play,
-            "$action ${file.filename}")
+    val active = action == "Pause"
+    FilledIconButton(onClick = { playback.toggle(file) }, modifier = Modifier.size(44.dp),
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = if (active) colors.accent else colors.surface2,
+            contentColor = if (active) colors.onAccent else colors.text)) {
+        ActionIcon(if (active) R.drawable.ic_listen_pause else R.drawable.ic_listen_play, "$action ${file.filename}", 18.dp)
     }
 }
 
 @Composable
-internal fun ListPlaybackError(playback: ListPlayback, file: AudioFile) {
-    val error by remember(playback, file.id) {
-        derivedStateOf { playback.state.value.takeIf { it.uri == file.id }?.error }
+internal fun ListPlaybackProgress(playback: ListPlayback, file: AudioFile) {
+    val state = playback.state.value
+    if (state.uri != file.id) return
+    state.error?.let { Text(it, Modifier.padding(top = 4.dp), style = Type.small, color = colors.remove) }
+    if (state.error == null && state.duration > 0 && (state.wantsPlay || state.position > 0)) {
+        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            LinearProgressIndicator({ state.position.toFloat() / state.duration }, Modifier.weight(1f).height(3.dp),
+                color = colors.accent, trackColor = colors.line, gapSize = 0.dp, drawStopIndicator = {})
+            Text("${clockTime(state.position)} / ${clockTime(state.duration)}", style = Type.mono, color = colors.muted)
+        }
     }
-    error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
 }
 
 @Composable
@@ -110,71 +117,61 @@ internal fun ListeningControls(player: ReviewPlayer, first: AudioFile, second: A
     val bound = active.id == state.uri
     val ready = bound && state.ready
     val status = when {
-        !bound -> "Loading"
-        state.error != null -> "Playback unavailable"
-        state.playing -> "Playing"
-        !ready -> "Loading"
-        state.position == 0L -> "Ready"
-        else -> "Paused"
+        !bound -> "loading"
+        state.error != null -> "playback unavailable"
+        state.playing -> "playing"
+        !ready -> "loading"
+        state.position == 0L -> "ready"
+        else -> "paused"
     }
-    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-            val side = if (second == null) "" else if (active == first) " · Version A" else " · Version B"
-            Text(status + side, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            Text(active.filename, style = MaterialTheme.typography.titleMedium)
-            if (second != null) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(active == first, { player.select(first.id) }, { Text("Listen to A") })
-                    FilterChip(active == second, { player.select(second.id) }, { Text("Listen to B") })
-                }
-                Row(Modifier.fillMaxWidth().toggleable(state.linked, role = Role.Switch, onValueChange = player::setLinked)
-                    .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (state.linked) "Switch at the same time" else "Remember each position",
-                        Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = state.linked, onCheckedChange = null)
-                }
-            }
-            if (bound) state.error?.let { Text(it, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error) }
-            var dragging by remember(active.id) { mutableStateOf<Float?>(null) }
-            val duration = if (bound) state.duration else 0L
-            val value = dragging ?: (if (bound) state.position else 0L).toFloat()
-            val upper = duration.coerceAtLeast(1).toFloat()
-            Slider(value = value.coerceIn(0f, upper), onValueChange = { dragging = it },
-                valueRange = 0f..upper, enabled = ready && duration > 0,
-                modifier = Modifier.fillMaxWidth().semantics {
-                    contentDescription = "Playback position"
-                    stateDescription = if (duration > 0) "${clockTime(value.toLong())} of ${clockTime(duration)}"
-                        else clockTime(value.toLong())
-                },
-                onValueChangeFinished = {
-                    dragging?.let { player.seek(active.id, it.toLong()) }
-                    dragging = null
-                })
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(clockTime(value.toLong()), style = MaterialTheme.typography.labelMedium)
-                Text(if (duration > 0) clockTime(duration) else "–:––", style = MaterialTheme.typography.labelMedium)
-            }
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                itemVerticalAlignment = Alignment.CenterVertically) {
-                TextButton({ player.skip(active.id, -5000) }, enabled = ready,
-                    modifier = Modifier.semantics { contentDescription = "Back five seconds" }) { Text("−5 s") }
-                Button({ player.toggle(active.id) }, enabled = bound) {
-                    val pausing = bound && state.wantsPlay
-                    Icon(painterResource(if (pausing) R.drawable.ic_listen_pause else R.drawable.ic_listen_play),
-                        null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (pausing) "Pause" else if (state.error != null) "Retry" else "Play")
-                }
-                TextButton({ player.skip(active.id, 5000) }, enabled = ready,
-                    modifier = Modifier.semantics { contentDescription = "Forward five seconds" }) { Text("+5 s") }
+    Column(Modifier.fillMaxWidth().background(colors.surface, MaterialTheme.shapes.large).padding(16.dp)) {
+        val side = if (second == null) "" else if (active == first) "version A, " else "version B, "
+        Text(side + status, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = Type.mono, color = if (state.playing && bound) colors.accentText else colors.muted)
+        Text(active.filename, Modifier.padding(top = 2.dp), style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (second != null) {
+            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choice(active == first, "listen to A") { player.select(first.id) }
+                Choice(active == second, "listen to B") { player.select(second.id) }
             }
         }
+        if (bound) state.error?.let { Text(it, Modifier.padding(top = 8.dp), style = Type.small, color = colors.remove) }
+        var dragging by remember(active.id) { mutableStateOf<Float?>(null) }
+        val duration = if (bound) state.duration else 0L
+        val value = dragging ?: (if (bound) state.position else 0L).toFloat()
+        val upper = duration.coerceAtLeast(1).toFloat()
+        Slider(value = value.coerceIn(0f, upper), onValueChange = { dragging = it },
+            valueRange = 0f..upper, enabled = ready && duration > 0,
+            colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent,
+                inactiveTrackColor = colors.line2),
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp).semantics {
+                contentDescription = "Playback position"
+                stateDescription = if (duration > 0) "${clockTime(value.toLong())} of ${clockTime(duration)}"
+                    else clockTime(value.toLong())
+            },
+            onValueChangeFinished = {
+                dragging?.let { player.seek(active.id, it.toLong()) }
+                dragging = null
+            })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(clockTime(value.toLong()), style = Type.mono, color = colors.muted)
+            Text(if (duration > 0) clockTime(duration) else "–:––", style = Type.mono, color = colors.muted)
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically) {
+            QuietButton("−5 s", { player.skip(active.id, -5000) }, Modifier.semantics { contentDescription = "Back five seconds" },
+                enabled = ready, muted = true)
+            val pausing = bound && state.wantsPlay
+            PrimaryButton(if (pausing) "pause" else if (bound && state.error != null) "retry" else "play",
+                { player.toggle(active.id) }, Modifier.widthIn(min = 128.dp),
+                icon = if (pausing) R.drawable.ic_listen_pause else R.drawable.ic_listen_play, enabled = bound)
+            QuietButton("+5 s", { player.skip(active.id, 5000) }, Modifier.semantics { contentDescription = "Forward five seconds" },
+                enabled = ready, muted = true)
+        }
+        if (second != null) {
+            Rule(Modifier.padding(top = 12.dp))
+            SwitchRow("switch at the same time", state.linked, player::setLinked,
+                if (state.linked) "A and B share one position." else "Each version remembers its own position.")
+        }
     }
-}
-
-private fun clockTime(milliseconds: Long): String {
-    val seconds = milliseconds.coerceAtLeast(0) / 1000
-    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }

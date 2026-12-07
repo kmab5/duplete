@@ -41,6 +41,9 @@ internal class CleanupController(
         private set
     var message by mutableStateOf("")
         private set
+    /** Songs that would lose every version, because each file in the group is marked. */
+    var emptied by mutableStateOf(emptyList<String>())
+        private set
     private var pending: TrashBatch? = null
     private var operation: Job? = null
     private var recoveryStarted = false
@@ -89,12 +92,21 @@ internal class CleanupController(
         if (items.isEmpty()) return
         keepers = groups.filter { group -> group.files.any { it.identity in draft.selected } }
             .flatMap { group -> group.files.filterNot { it.identity in draft.selected } }
+        emptied = groups.filter { group -> group.files.all { it.identity in draft.selected } }.map { it.title }
         checks = emptyList()
         outcomes = emptyList()
+        message = ""
         stage = CleanupStage.Checking
-        runOperation(items) {
-            checks = backend.preview(items)
-            stage = CleanupStage.Preview
+        operation = scope.launch {
+            try {
+                checks = backend.preview(items)
+                stage = CleanupStage.Preview
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                // Nothing was attempted, so there is no outcome to record or journal.
+                message = "Android couldn’t check these files. Nothing was changed. Rescan the library and try again."
+                stage = CleanupStage.Report
+            }
         }
     }
 
@@ -126,6 +138,7 @@ internal class CleanupController(
         outcomes = emptyList()
         message = ""
         keepers = emptyList()
+        emptied = emptyList()
     }
 
     fun remaining() {

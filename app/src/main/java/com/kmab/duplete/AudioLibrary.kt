@@ -95,6 +95,12 @@ class AudioLibrary(application: Application) : AndroidViewModel(application) {
         { record -> cleanupBackend.verifyTrash(record.item, requireNotNull(record.mediaUri), record.generation) },
         ::reconcileCleanup)
 
+    internal val player = ReviewPlayer(application)
+
+    override fun onCleared() {
+        player.close()
+    }
+
     private val draftStore = SelectionStore(File(application.noBackupFilesDir, "cleanup.selection"))
     private val draftWrites = kotlinx.coroutines.channels.Channel<SelectionDraft>(kotlinx.coroutines.channels.Channel.CONFLATED)
     internal val selection = ReviewSelection(viewModelScope) { draftWrites.trySend(it) }

@@ -10,7 +10,6 @@ import android.os.Bundle
 import android.provider.Settings
 import android.provider.DocumentsContract
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -59,10 +58,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-        )
+        enableEdgeToEdge()
         refreshPermission()
         library.cleanup.recover()
         setContent {
@@ -71,8 +67,9 @@ class MainActivity : ComponentActivity() {
             val settings by library.settings.collectAsState()
             val groups by library.groups.collectAsState()
             val overrides by library.overrides.collectAsState()
-            LibraryScreen(state, granted, denied, settingsNeeded, sources, settings,
-                groups = groups, selection = library.selection, overrides = overrides, groupFiles = library::group, separate = library::separate,
+            DupleteApp(state, granted, denied, settingsNeeded, sources, settings,
+                groups = groups, selection = library.selection, overrides = overrides, player = library.player,
+                cleanup = library.cleanup, groupFiles = library::group, separate = library::separate,
                 reset = library::resetGrouping,
                 onConfigure = { library.configure(it, granted) },
                 onAction = { if (granted || sources.isNotEmpty()) library.scan() else requestDeviceAccess() },
@@ -82,10 +79,10 @@ class MainActivity : ComponentActivity() {
                 onRemove = { library.remove(it, granted) },
                 onPermission = ::requestDeviceAccess,
                 onCleanup = { targets -> library.cleanup.open(targets, library.selection.draft) },
+                launchTrash = { request ->
+                    trashFiles.launch(androidx.activity.result.IntentSenderRequest.Builder(request.intentSender).build())
+                },
             )
-            CleanupScreen(library.cleanup) { request ->
-                trashFiles.launch(androidx.activity.result.IntentSenderRequest.Builder(request.intentSender).build())
-            }
         }
     }
 
