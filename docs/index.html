@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="ink">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>duplete · keep the best copy of every song</title>
+<meta name="description" content="Duplete finds every copy of a song on your Android phone, lets you hear two versions side by side, and clears out the ones you don't need.">
+<meta name="theme-color" content="#0E0E11">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/space_grotesk_semibold.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script>
+  // Set the theme before first paint so the page never flashes the wrong one.
+  try {
+    var saved = localStorage.getItem("duplete-theme");
+    var theme = saved || (matchMedia("(prefers-color-scheme: light)").matches ? "paper" : "ink");
+    document.documentElement.dataset.theme = theme;
+  } catch (e) {}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="bar" id="bar">
+  <a class="brand" href="#top" aria-label="duplete, back to top">
+    <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+    <span>duplete</span>
+  </a>
+  <nav class="links" aria-label="Sections">
+    <a href="#try">try it</a>
+    <a href="#how">how it works</a>
+    <a href="#sort">matching</a>
+    <a href="#get">download</a>
+    <span class="links-ink" aria-hidden="true"></span>
+  </nav>
+  <div class="bar-end">
+    <button class="theme" id="theme" type="button" aria-label="Switch between dark and light">
+      <span class="theme-knob" aria-hidden="true"></span>
+    </button>
+    <a class="btn btn-fill btn-small" href="#get">get the app</a>
+  </div>
+</header>
+
+<main id="main">
+<section class="hero" id="top">
+  <canvas class="field" id="field" aria-hidden="true"></canvas>
+  <div class="hero-copy">
+    <p class="kicker reveal">for android 11 and later</p>
+    <h1 class="reveal">one song.<br>five copies.<br><span class="swap" id="swap" aria-live="off">keep the best.</span></h1>
+    <p class="lede reveal">Downloads pile up: the MP3 you grabbed twice, the FLAC you found later, the live take with the same name. Duplete finds every version of a song on your phone, plays two side by side, and removes the ones you don’t want.</p>
+    <div class="cta reveal">
+      <a class="btn btn-fill" href="#get" data-magnet>download the apk</a>
+      <a class="btn btn-quiet" href="#try" data-magnet>try it in your browser</a>
+    </div>
+    <p class="fine reveal">Free. No account, no ads, no internet permission.</p>
+  </div>
+
+  <div class="stage reveal" id="try">
+    <div class="phone" id="phone" data-tilt>
+      <div class="qr" id="qr" aria-label="Interactive demo of quick review">
+        <div class="qr-top">
+          <span class="qr-title">quick review</span>
+          <button class="qr-clean" id="qr-clean" type="button" hidden>clean up <b id="qr-clean-n">0</b></button>
+        </div>
+        <div class="qr-cards" id="qr-cards"></div>
+        <div class="qr-transport" role="group" aria-label="Playback">
+          <button type="button" id="qr-prev" aria-label="Previous group"><svg viewBox="0 0 24 24"><path d="M7 5v14M18 6l-8 6 8 6"/></svg></button>
+          <button type="button" id="qr-play" class="qr-playbtn" aria-label="Play"><svg viewBox="0 0 24 24" class="i-play"><path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none"/></svg><svg viewBox="0 0 24 24" class="i-pause"><path d="M8 5v14M16 5v14"/></svg></button>
+          <button type="button" id="qr-next" aria-label="Next group"><svg viewBox="0 0 24 24"><path d="M17 5v14M6 6l8 6-8 6"/></svg></button>
+          <button type="button" id="qr-restart" aria-label="Start over"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.2-5.1M19 4v4h-4"/></svg></button>
+        </div>
+        <div class="qr-clues" id="qr-clues"></div>
+        <button class="qr-group" id="qr-group" type="button" aria-label="Next group">
+          <span class="qr-progress"><i id="qr-progress"></i></span>
+          <span class="qr-group-title" id="qr-group-title">Yellow</span>
+          <span class="qr-group-meta" id="qr-group-meta">1 of 3</span>
+        </button>
+      </div>
+    </div>
+    <p class="stage-note" id="stage-note">Tap a card to hear it. Sound is made in your browser, so nothing downloads.</p>
+  </div>
+</section>
+
+<section class="tally" aria-label="Your choices in the demo">
+  <div class="tally-item"><span class="num remove" id="t-marked">0</span><span class="lab">marked</span></div>
+  <div class="tally-item"><span class="num" id="t-freed">0 MB</span><span class="lab">freed</span></div>
+  <div class="tally-item"><span class="num keep" id="t-stay">6</span><span class="lab">stay</span></div>
+  <p class="tally-note">These are your picks in the demo above. In the app the same three figures follow you through a whole library.</p>
+</section>
+
+<section class="how" id="how">
+  <h2 class="reveal">scan, group, listen, clean up</h2>
+  <div class="how-grid">
+    <ol class="steps" id="steps">
+      <li><button type="button" class="step is-on" data-shot="library-marked"><span class="step-n">1</span><span><b>scan your music</b><em>Device audio plus any folder you add, including ones Android hasn’t indexed. Rescans skip files that haven’t changed.</em></span><i class="step-bar"></i></button></li>
+      <li><button type="button" class="step" data-shot="groups"><span class="step-n">2</span><span><b>see every version together</b><em>Copies, re-encodes, remasters, covers and live takes of one song land in one group, with the reason they matched.</em></span><i class="step-bar"></i></button></li>
+      <li><button type="button" class="step" data-shot="quick-review"><span class="step-n">3</span><span><b>hear two side by side</b><em>Tap between A and B and playback carries on from the same moment, so the difference is easy to hear.</em></span><i class="step-bar"></i></button></li>
+      <li><button type="button" class="step" data-shot="group"><span class="step-n">4</span><span><b>let it suggest keepers</b><em>Keep best per take leaves each recording’s strongest copy. You settle ties and can flip any choice.</em></span><i class="step-bar"></i></button></li>
+      <li><button type="button" class="step" data-shot="cleanup-preview"><span class="step-n">5</span><span><b>preview, then remove</b><em>Files go to Android’s trash where they can. Permanent deletion asks again, separately, with the list in front of you.</em></span><i class="step-bar"></i></button></li>
+    </ol>
+    <div class="shot-wrap reveal">
+      <div class="phone phone-shot" data-tilt>
+        <img id="shot-a" class="shot is-on" alt="Duplete library screen with cleanup figures" width="411" height="891" loading="lazy">
+        <img id="shot-b" class="shot" alt="" width="411" height="891" loading="lazy">
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sort" id="sort">
+  <div class="sort-head">
+    <h2 class="reveal">it reads the mess the way you would</h2>
+    <p class="reveal">Tags first, filenames second, and it copes with “(1)”, track numbers and missing artists. Press the button and watch a downloads folder fall into songs.</p>
+    <div class="sort-actions reveal">
+      <button class="btn btn-fill" id="sort-go" type="button" data-magnet>find the duplicates</button>
+      <button class="btn btn-quiet" id="sort-back" type="button" hidden>shuffle again</button>
+    </div>
+  </div>
+  <div class="pile" id="pile" aria-live="polite"></div>
+</section>
+
+<section class="care">
+  <h2 class="reveal">careful with your files</h2>
+  <div class="care-grid">
+    <article class="care-a reveal" data-glow>
+      <h3>nothing is removed on a guess</h3>
+      <p>Before anything goes, Duplete checks the file is still where the scan found it, unchanged, and that the copy you’re keeping still exists. If one check fails the file is skipped and you’re told why.</p>
+    </article>
+    <article class="care-b reveal" data-glow>
+      <h3>trash first</h3>
+      <p>Indexed music moves to Android’s trash, where your file manager can restore it.</p>
+    </article>
+    <article class="care-c reveal" data-glow>
+      <h3>stays on the phone</h3>
+      <p>The app has no internet permission. Your library, choices and listening never leave the device.</p>
+    </article>
+    <article class="care-d reveal" data-glow>
+      <h3>quality, not location</h3>
+      <p>Lossless beats lossy, higher bitrate beats lower, and byte-identical copies are proven with SHA-256. Which folder a file sits in never counts.</p>
+      <ul class="formats" aria-label="Formats"><li>MP3</li><li>M4A</li><li>FLAC</li><li>OGG</li><li>Opus</li><li>WAV</li><li>AMR</li></ul>
+    </article>
+  </div>
+</section>
+
+<section class="get" id="get">
+  <h2 class="reveal">download duplete</h2>
+  <p class="get-lede reveal" id="get-lede">Pick the universal APK if you’re unsure. It runs on every phone.</p>
+  <div class="apks" id="apks">
+    <a class="apk is-main" href="https://github.com/kmab5/duplete/releases/latest" data-abi="universal" data-glow><b>universal</b><em>any Android 11+ phone</em><span class="apk-size"></span></a>
+    <a class="apk" href="https://github.com/kmab5/duplete/releases/latest" data-abi="arm64-v8a" data-glow><b>arm64-v8a</b><em>most phones since 2017</em><span class="apk-size"></span></a>
+    <a class="apk" href="https://github.com/kmab5/duplete/releases/latest" data-abi="armeabi-v7a" data-glow><b>armeabi-v7a</b><em>older 32-bit phones</em><span class="apk-size"></span></a>
+    <a class="apk" href="https://github.com/kmab5/duplete/releases/latest" data-abi="x86_64" data-glow><b>x86_64</b><em>emulators, Chromebooks</em><span class="apk-size"></span></a>
+    <a class="apk" href="https://github.com/kmab5/duplete/releases/latest" data-abi="x86" data-glow><b>x86</b><em>older emulators</em><span class="apk-size"></span></a>
+  </div>
+  <p class="fine reveal">After downloading, open the file and allow your browser to install apps when Android asks. Updates install over the top and keep your library and choices.</p>
+</section>
+</main>
+
+<footer class="foot">
+  <a class="brand" href="#top"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>duplete</span></a>
+  <p>Made by <a href="https://github.com/kmab5">kmab</a>. Source on <a href="https://github.com/kmab5/duplete">GitHub</a>. Set in Space Grotesk and Space Mono, used under the <a href="assets/fonts/SpaceGrotesk-OFL.txt">Open Font License</a>.</p>
+</footer>
+
+<script src="site.js" defer></script>
+</body>
+</html>
