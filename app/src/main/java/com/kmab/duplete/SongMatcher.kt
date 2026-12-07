@@ -12,32 +12,88 @@ private fun titleKey(value: String): String {
     return clean.replace(" ", "")
 }
 
-private val placeholder = Regex("""(?:untitled|unknown|download|audio|recording|track)(?: audio)?(?: \d+)?|\d+""")
-private data class Clues(val file: AudioFile) {
+private val placeholder = Regex("""(?:untitled|unknown|download|audio|recording|track)(?: audio| artist| album)?(?: \d+)?|\d+""")
+private val recordingCode = Regex("[A-Z]{2}[A-Z0-9]{3}[0-9]{7}")
+private fun String?.meaningful() = folded(orEmpty()).takeUnless {
+    it.isEmpty() || placeholder.matches(it) || it == "various artists"
+}
+
+private fun String?.sequenceNumber() = this?.substringBefore('/')?.trim()?.toIntOrNull()?.takeIf { it > 0 }
+
+internal class TrackClues(val file: AudioFile) {
     val title = titleKey(if (file.name.origin == "Filename") file.name.filenameTitle else file.title)
     val alias = titleKey(file.name.filenameTitle).takeUnless { it == title }.orEmpty()
-    val artist = folded(file.name.artist.orEmpty())
-    val recording = file.tags["ISRC"]?.uppercase()?.replace("-", "")?.takeIf { it.matches(isrcPattern) }
-    val duration = file.tags["Duration (ms)"]?.toLongOrNull()
-    val catalogue = listOf("Album", "Track").map { folded(file.tags[it].orEmpty()) }.let {
-        if (artist.isNotEmpty() && it.all(String::isNotEmpty)) listOf(artist, it[0], it[1]).joinToString("|") else null
+    val artist = file.name.artist.meaningful()
+    val recording = file.tags["ISRC"]?.trim()?.uppercase()?.replace("-", "")?.takeIf(recordingCode::matches)
+    val duration = file.tags["Duration (ms)"]?.toLongOrNull()?.takeIf { it > 0 }
+    val version = folded(file.name.version.orEmpty())
+    val album = file.tags["Album"].meaningful()
+    val composer = file.tags["Composer"].meaningful()
+    val albumArtist = file.tags["Album artist"].meaningful()
+    val disc = file.tags["Disc"].sequenceNumber()
+    val track = file.tags["Track"].sequenceNumber()
+    val catalogue = if (album != null && track != null) "$album|$track" else null
+
+    private fun sameRelease(other: TrackClues) = album != null && album == other.album
+    private fun sameSlot(other: TrackClues) = catalogue != null && catalogue == other.catalogue &&
+        (disc == null || other.disc == null || disc == other.disc)
+
+    private fun independentCredit(other: TrackClues): Boolean {
+        // A copied title, album or performer in another tag supplies no new evidence.
+        val repeated = setOf(title, other.title, alias, other.alias,
+            artist.orEmpty().replace(" ", ""), other.artist.orEmpty().replace(" ", ""),
+            album.orEmpty().replace(" ", ""))
+        return listOf(composer to other.composer, albumArtist to other.albumArtist).any { (a, b) ->
+            a != null && a == b && a.replace(" ", "") !in repeated
+        }
     }
-    companion object { private val isrcPattern = Regex("[A-Z]{2}[A-Z0-9]{3}[0-9]{7}") }
+
+    fun catalogueConnection(other: TrackClues) = sameSlot(other) && closeDuration(this, other) &&
+        (artist != null && artist == other.artist || independentCredit(other))
+
+    fun conflict(other: TrackClues): String? = when {
+        version != other.version -> "different version labels"
+        artist != null && other.artist != null && artist != other.artist -> "different performers"
+        recording != null && other.recording != null && recording != other.recording -> "different recording identifiers"
+        composer != null && other.composer != null && composer != other.composer -> "different composer credits"
+        duration != null && other.duration != null && !closeDuration(this, other) -> "durations differ by more than 2 s"
+        sameRelease(other) && disc != null && other.disc != null && disc != other.disc -> "different disc numbers"
+        sameRelease(other) && track != null && other.track != null && track != other.track -> "different track numbers"
+        else -> null
+    }
+
+    fun takeReason(other: TrackClues): String? {
+        if (conflict(other) != null) return null
+        if (recording != null && recording == other.recording) return "same recording identifier"
+        if (!closeDuration(this, other)) return null
+        val sameArtist = artist != null && artist == other.artist
+        val sameTitle = title.isNotEmpty() && title == other.title
+        val sameAlias = alias.isNotEmpty() && (alias == other.alias || alias == other.title) ||
+            other.alias.isNotEmpty() && other.alias == title
+        if (sameTitle && sameArtist) return "same title and performer, durations within 2 s"
+        val relatedTitle = sameAlias || near(title, other.title)
+        if (relatedTitle && sameArtist && sameSlot(other)) return "related titles, same performer, album and track, durations within 2 s"
+        if (sameTitle && sameSlot(other) && independentCredit(other))
+            return "same title, album, track and credit, durations within 2 s"
+        if (relatedTitle && sameArtist && sameRelease(other) && independentCredit(other))
+            return "related titles, same performer, album and credit, durations within 2 s"
+        return null
+    }
 }
 
 private enum class Link { NONE, SPELLING, FILENAME, CATALOGUE, TITLE, RECORDING, EXACT }
 
-private fun link(a: Clues, b: Clues): Link = when {
+private fun link(a: TrackClues, b: TrackClues): Link = when {
     a.file.digest != null && a.file.digest == b.file.digest -> Link.EXACT
     a.recording != null && a.recording == b.recording -> Link.RECORDING
     a.title.isNotEmpty() && a.title == b.title -> Link.TITLE
-    a.catalogue != null && a.catalogue == b.catalogue && closeDuration(a, b) -> Link.CATALOGUE
+    a.catalogueConnection(b) -> Link.CATALOGUE
     a.alias.isNotEmpty() && (a.alias == b.title || a.alias == b.alias) || b.alias.isNotEmpty() && b.alias == a.title -> Link.FILENAME
     near(a.title, b.title) -> Link.SPELLING
     else -> Link.NONE
 }
 
-private fun closeDuration(a: Clues, b: Clues) =
+private fun closeDuration(a: TrackClues, b: TrackClues) =
     a.duration != null && b.duration != null && a.duration > 0 && b.duration > 0 && abs(a.duration - b.duration) <= 2000
 
 // Bounded optimal-string-alignment distance also catches adjacent transpositions.
@@ -64,20 +120,21 @@ private fun near(a: String, b: String): Boolean {
     return prev[b.length] <= limit
 }
 
-private fun evidence(a: Clues, b: Clues, relation: Link): String {
+private fun evidence(a: TrackClues, b: TrackClues, relation: Link): String {
     if (relation == Link.EXACT) return "Exact file copy · full SHA-256 matches"
-    val sameArtist = a.artist.isNotEmpty() && a.artist == b.artist
-    val versions = listOf(a.file.name.version, b.file.name.version)
+    val sameArtist = a.artist != null && a.artist == b.artist
     val reasons = mutableListOf(when (relation) {
         Link.RECORDING -> "Same recording identifier"
-        Link.CATALOGUE -> "Same artist, album and track number"
+        Link.CATALOGUE -> if (sameArtist) "Same artist, album and track number" else "Same album, track number and credit"
         Link.FILENAME -> "Filename agrees with another version"
         Link.SPELLING -> "Similar title spelling"
         else -> if (sameArtist) "Same song title and artist" else "Title match only"
     })
-    if (versions.map { folded(it.orEmpty()) }.distinct().size > 1) reasons += "different version labels"
-    else if (sameArtist && closeDuration(a, b)) reasons += "likely same take · durations within 2 s"
-    for (field in listOf("Album", "Composer", "Publisher", "Date", "Year")) {
+    val conflict = a.conflict(b)
+    val take = a.takeReason(b)
+    if (conflict != null) reasons += conflict
+    else if (take != null) reasons += "likely same take · $take"
+    for (field in listOf("Album", "Album artist", "Composer", "Publisher", "Date", "Year")) {
         val value = a.file.tags[field]
         if (!value.isNullOrBlank() && value.equals(b.file.tags[field], true)) reasons += "same " + field.lowercase()
     }
@@ -85,14 +142,14 @@ private fun evidence(a: Clues, b: Clues, relation: Link): String {
 }
 
 internal fun pairEvidence(first: AudioFile, second: AudioFile, manual: Boolean): String {
-    val a = Clues(first)
-    val b = Clues(second)
+    val a = TrackClues(first)
+    val b = TrackClues(second)
     val relation = link(a, b)
     if (relation != Link.NONE) return evidence(a, b, relation)
     return if (manual) "Grouped by you" else "Linked through another version in this group"
 }
 
-private fun Clues.candidateKeys(): Set<String> = buildSet {
+private fun TrackClues.candidateKeys(): Set<String> = buildSet {
     if (title.isNotEmpty()) add("t:$title")
     if (alias.isNotEmpty()) add("t:$alias")
     catalogue?.let { add("c:$it") }
@@ -109,7 +166,7 @@ private fun Clues.candidateKeys(): Set<String> = buildSet {
 
 // Resolve exact titles, recording IDs and identical bytes before considering spelling or filename
 // leads. A weak earlier lead must never split copies of the same title into separate groups.
-private fun strongGroups(items: List<Clues>): List<List<Clues>> {
+private fun strongGroups(items: List<TrackClues>): List<List<TrackClues>> {
     val parent = IntArray(items.size) { it }
     fun root(index: Int): Int {
         var i = index
@@ -128,7 +185,7 @@ private fun strongGroups(items: List<Clues>): List<List<Clues>> {
     return items.indices.groupBy { root(it) }.values.map { indices -> indices.map { items[it] } }
 }
 
-private fun describeGroup(members: List<Clues>): SongGroup {
+private fun describeGroup(members: List<TrackClues>): SongGroup {
     val copies = members.mapNotNull { it.file.digest }.groupingBy { it }.eachCount()
     val anchor = members.first()
     val reasons = members.associate { item ->
@@ -149,9 +206,9 @@ private fun describeGroup(members: List<Clues>): SongGroup {
 
 internal fun matchSongs(files: List<AudioFile>, overrides: Map<String, String>): List<SongGroup> {
     val (manual, automatic) = files.sortedBy { it.identity }.partition { it.identity in overrides }
-    val clusters = mutableListOf<MutableList<Clues>>()
+    val clusters = mutableListOf<MutableList<TrackClues>>()
     val postings = mutableMapOf<String, MutableSet<Int>>()
-    for (block in strongGroups(automatic.map(::Clues))) {
+    for (block in strongGroups(automatic.map(::TrackClues))) {
         val keys = block.flatMapTo(linkedSetOf()) { it.candidateKeys() }
         val candidates = keys.flatMapTo(linkedSetOf()) { postings[it].orEmpty() }
         var best = -1

@@ -1,7 +1,6 @@
 package com.kmab.duplete
 
 import java.util.Locale
-import kotlin.math.abs
 
 internal enum class KeeperMode { PER_TAKE, PER_SONG }
 
@@ -12,28 +11,6 @@ internal data class KeeperSuggestion(
     val keepersFor: Map<String, String>,
     val tiedPools: Map<String, List<AudioFile>>,
 )
-
-private val recordingCode = Regex("[A-Z]{2}[A-Z0-9]{3}[0-9]{7}")
-private val placeholderName = Regex("""(?:unknown|untitled|download|track|audio|recording)(?: artist| audio| \d+)?|\d+""")
-
-private fun String.meaningful() = folded(this).takeUnless { it.isEmpty() || placeholderName.matches(it) }
-
-private data class TakeEvidence(val file: AudioFile) {
-    val title = baseSong(if (file.name.origin == "Filename") file.name.filenameTitle else file.title).meaningful()
-    val artist = file.name.artist.orEmpty().meaningful()
-    val version = folded(file.name.version.orEmpty())
-    val duration = file.tags["Duration (ms)"]?.toLongOrNull()?.takeIf { it > 0 }
-    val recording = file.tags["ISRC"]?.trim()?.uppercase(Locale.ROOT)?.replace("-", "")?.takeIf(recordingCode::matches)
-
-    fun agreesWith(other: TakeEvidence): Boolean {
-        if (version != other.version) return false
-        if (artist != null && other.artist != null && artist != other.artist) return false
-        val bothTimed = duration != null && other.duration != null
-        if (duration != null && other.duration != null && abs(duration - other.duration) > 2000) return false
-        if (recording != null && other.recording != null) return recording == other.recording
-        return title != null && title == other.title && artist != null && artist == other.artist && bothTimed
-    }
-}
 
 private data class Encoding(val name: String, val lossless: Boolean)
 private fun codec(value: String?): Encoding? = when (value?.lowercase(Locale.ROOT)?.substringBefore(';')?.trim()) {
@@ -76,8 +53,8 @@ private class Quality(file: AudioFile) {
 private class Copies(val files: List<AudioFile>) {
     val first = files.first()
     val quality = Quality(first)
-    val evidence = files.map(::TakeEvidence)
-    fun agreesWith(other: Copies) = evidence.all { a -> other.evidence.all { b -> a.agreesWith(b) } }
+    val evidence = files.map(::TrackClues)
+    fun agreesWith(other: Copies) = evidence.all { a -> other.evidence.all { b -> a.takeReason(b) != null } }
 }
 
 internal fun suggestKeepers(group: SongGroup, mode: KeeperMode = KeeperMode.PER_TAKE): KeeperSuggestion {
@@ -107,7 +84,8 @@ internal fun suggestKeepers(group: SongGroup, mode: KeeperMode = KeeperMode.PER_
             val reason = when {
                 better != null -> {
                     keepers[id] = keeper.identity
-                    "Suggested for cleanup · ${keeper.filename} has ${better.second}."
+                    val takeReason = if (mode == KeeperMode.PER_TAKE) copy.evidence.first().takeReason(TrackClues(keeper)) else null
+                    listOfNotNull("Suggested for cleanup · ${keeper.filename} has ${better.second}", takeReason).joinToString(" · ") + "."
                 }
                 take.size == 1 && copy.files.size == 1 -> "Keep · insufficient evidence that another file is the same take."
                 best.size == 1 && copy in best -> {
@@ -148,8 +126,11 @@ internal class SelectionDraft private constructor(
         val keeper = suggestions[file.identity]?.keeper ?: return null
         val why = if (file.digest != null && file.digest == keeper.digest) "identical file contents"
             else Quality(keeper).advantage(Quality(file))
-        return listOfNotNull("Keeping ${keeper.filename}", why).joinToString(" · ")
+        val take = if (file.digest != null && file.digest == keeper.digest) null else TrackClues(file).takeReason(TrackClues(keeper))
+        return listOfNotNull("Keeping ${keeper.filename}", why, take).joinToString(" · ")
     }
+
+    fun requiredKeeper(identity: String): AudioFile? = suggestions[identity]?.keeper
 
     fun toggle(file: AudioFile): SelectionDraft = choose(file, file.identity !in selected)
     fun keep(file: AudioFile): SelectionDraft = choose(file, false)

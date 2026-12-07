@@ -62,6 +62,37 @@ class SongMatcherTest {
         assertEquals(setOf("a", "b"), matchSongs(rescanned, emptyMap()).single().files.map { it.identity }.toSet())
     }
 
+    @Test fun missingPerformerAndTranslatedTitlesCanBeReviewedThroughReleaseCredits() {
+        val tags = mapOf("Album" to "River Stones", "Composer" to "Pat Noon", "Track" to "03/12", "Disc" to "1/2")
+        val first = track("a", "Morning Star", tags = tags)
+        val second = track("b", "Estrella", tags = tags + ("Track" to "3"))
+        val group = matchSongs(listOf(first, second), emptyMap()).single()
+        assertTrue(group.reasons.values.all { "track number and credit" in it && "same composer" in it })
+        assertTrue(group.reasons.values.none { "likely same take" in it })
+        for (conflict in listOf(mapOf("Disc" to "2"), mapOf("Composer" to "River Stones"),
+            mapOf("Track" to "4"), mapOf("Duration (ms)" to "230000"))) {
+            assertTrue(matchSongs(listOf(first, second.copy(tags = second.tags + conflict)), emptyMap()).isEmpty())
+        }
+        val repeated = tags + ("Composer" to "River Stones")
+        assertTrue(matchSongs(listOf(first.copy(tags = first.tags + repeated),
+            second.copy(tags = second.tags + repeated)), emptyMap()).isEmpty())
+    }
+
+    @Test fun recordingsWithConflictingEvidenceDoNotShowLikelySameTake() {
+        val base = mapOf("ISRC" to "USABC2400001", "Album" to "River", "Track" to "2", "Disc" to "1")
+        val first = track("a", "Morning Star", "Fern", tags = base)
+        for ((changed, reason) in listOf(
+            mapOf("Track" to "3") to "different track numbers",
+            mapOf("Disc" to "2") to "different disc numbers",
+            mapOf("ISRC" to "USABC2400002") to "different recording identifiers",
+        )) {
+            val second = first.copy(id = "b", identity = "b", tags = first.tags + changed)
+            val evidence = pairEvidence(first, second, false)
+            assertTrue(evidence, reason in evidence)
+            assertFalse(evidence, "likely same take" in evidence)
+        }
+    }
+
     @Test fun onlyFullEqualBytesConfirmAnExactCopy() = runBlocking {
         val files = listOf("a", "b", "c", "short", "unique").map { id ->
             track(id, id).copy(size = if (id == "unique") 5 else 3)

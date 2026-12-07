@@ -60,6 +60,26 @@ class KeeperSelectionTest {
         assertTrue(suggestKeepers(group(untitled, untitledMp3)).selected.isEmpty())
     }
 
+    @Test fun releaseCreditsCanConnectRipsWithMissingArtistsOrMisspelledTitles() {
+        val tags = mapOf("Album" to "Map Room", "Track" to "03/12", "Composer" to "June Downs", "Disc" to "01")
+        val high = track("high", title = "Green River", artist = null, codec = "audio/flac", tags = tags)
+        val low = track("low", title = "Green River", artist = null, tags = tags + ("Track" to "3"))
+        val suggestion = suggestKeepers(group(high, low))
+        assertEquals(setOf("low"), suggestion.selected)
+        assertTrue(suggestion.reasons.getValue("low").contains("durations within 2 s"))
+        for (conflict in listOf(mapOf("Disc" to "2"), mapOf("Track" to "8"), mapOf("Composer" to "Someone Else"))) {
+            assertTrue(suggestKeepers(group(high, low.copy(tags = low.tags + conflict))).selected.isEmpty())
+        }
+        val noSlot = tags - "Track"
+        val original = track("best", title = "Green River", codec = "audio/flac", tags = noSlot)
+        val typo = track("typo", title = "Gren River", tags = noSlot)
+        assertEquals(setOf("typo"), suggestKeepers(group(original, typo)).selected)
+        assertTrue(suggestKeepers(group(original, typo.copy(tags = typo.tags - "Album"))).selected.isEmpty())
+        val repeats = noSlot + ("Composer" to "Fern")
+        assertTrue(suggestKeepers(group(original.copy(tags = original.tags + repeats),
+            typo.copy(tags = typo.tags + repeats))).selected.isEmpty())
+    }
+
     @Test fun sameCodecBitrateExplainedButMissingMetadataAndDifferentLossyCodecsStayUnresolved() {
         val high = track("high", kbps = 320)
         val low = track("low", kbps = 128)
