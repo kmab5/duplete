@@ -1,14 +1,13 @@
 package com.kmab.duplete
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,8 +25,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun ActionIcon(drawable: Int, description: String? = null, size: Dp = 20.dp, tint: Color = LocalContentColor.current) {
-    Icon(painterResource(drawable), description, Modifier.size(size), tint)
+internal fun ActionIcon(drawable: Int, description: String? = null, size: Dp = 20.dp, tint: Color = LocalContentColor.current,
+                        modifier: Modifier = Modifier) {
+    Icon(painterResource(drawable), description, modifier.size(size), tint)
 }
 
 /** A full screen with a back affordance. Content is centred and capped so lines stay readable on tablets. */
@@ -58,18 +58,23 @@ internal fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier.semantics { heading() }, style = Type.label, color = colors.muted)
 }
 
+/** A filled block that groups related content. Blocks are separated by space, never by lines. */
 @Composable
-internal fun Rule(modifier: Modifier = Modifier) {
-    HorizontalDivider(modifier, color = colors.line)
+internal fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, clickLabel: String? = null,
+                   padding: PaddingValues = PaddingValues(16.dp), tone: Color = colors.surface,
+                   content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.clip(MaterialTheme.shapes.large).background(tone)
+        .then(if (onClick != null) Modifier.clickable(onClickLabel = clickLabel, onClick = onClick) else Modifier)
+        .padding(padding), content = content)
 }
 
 @Composable
 internal fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: Int? = null,
                            enabled: Boolean = true, danger: Boolean = false) {
-    Button(onClick, modifier.heightIn(min = 48.dp), enabled, shape = MaterialTheme.shapes.medium,
+    Button(onClick, modifier.heightIn(min = 48.dp), enabled, shape = CircleShape,
         colors = if (danger) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
             contentColor = MaterialTheme.colorScheme.onError) else ButtonDefaults.buttonColors(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
+        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp)) {
         if (icon != null) { ActionIcon(icon, size = 18.dp); Spacer(Modifier.width(8.dp)) }
         Text(text, style = Type.label)
     }
@@ -77,10 +82,10 @@ internal fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier
 
 @Composable
 internal fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: Int? = null, enabled: Boolean = true) {
-    OutlinedButton(onClick, modifier.heightIn(min = 48.dp), enabled, shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, if (enabled) colors.line2 else colors.line),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)) {
+    Button(onClick, modifier.heightIn(min = 48.dp), enabled, shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(containerColor = colors.surface2, contentColor = colors.text,
+            disabledContainerColor = colors.surface, disabledContentColor = colors.muted),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
         if (icon != null) { ActionIcon(icon, size = 18.dp); Spacer(Modifier.width(8.dp)) }
         Text(text, style = Type.label)
     }
@@ -88,7 +93,7 @@ internal fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifi
 
 @Composable
 internal fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, muted: Boolean = false) {
-    TextButton(onClick, modifier.heightIn(min = 48.dp), enabled, shape = MaterialTheme.shapes.medium,
+    TextButton(onClick, modifier.heightIn(min = 48.dp), enabled, shape = CircleShape,
         colors = ButtonDefaults.textButtonColors(contentColor = if (muted) colors.muted else colors.accentText)) {
         Text(text, style = Type.label)
     }
@@ -117,14 +122,14 @@ internal fun Verdict.tone(): Color = when (this) {
 /** Keep or remove, always spelled out. Colour repeats the state and never carries it alone. */
 @Composable
 internal fun KeepSwitch(marked: Boolean, change: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.clip(MaterialTheme.shapes.medium).border(1.dp, colors.line2, MaterialTheme.shapes.medium).selectableGroup()) {
+    Row(modifier.clip(CircleShape).background(colors.surface2).padding(3.dp).selectableGroup()) {
         for (option in listOf(Verdict.Keep, Verdict.Remove)) {
             val active = marked == (option == Verdict.Remove)
             val tone = option.tone()
             val fill by animateColorAsState(if (!active) Color.Transparent else if (option == Verdict.Remove) colors.removeSoft
-                else tone.copy(alpha = if (colors.dark) .16f else .14f), label = "choice")
-            Row(Modifier.selectable(active, role = Role.RadioButton) { if (!active) change(option == Verdict.Remove) }
-                .background(fill).heightIn(min = 44.dp).padding(horizontal = 14.dp),
+                else tone.copy(alpha = if (colors.dark) .2f else .16f), label = "choice")
+            Row(Modifier.clip(CircleShape).selectable(active, role = Role.RadioButton) { if (!active) change(option == Verdict.Remove) }
+                .clip(CircleShape).background(fill).heightIn(min = 42.dp).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (active) ActionIcon(option.icon, size = 16.dp, tint = tone)
                 Text(option.label, style = Type.label, color = if (active) colors.text else colors.muted)
@@ -159,18 +164,17 @@ internal fun SwitchRow(label: String, checked: Boolean, change: (Boolean) -> Uni
 
 @Composable
 internal fun Choice(selected: Boolean, label: String, onClick: () -> Unit) {
-    FilterChip(selected, onClick, { Text(label, style = Type.label) }, shape = RoundedCornerShape(30.dp),
-        colors = FilterChipDefaults.filterChipColors(containerColor = Color.Transparent, labelColor = colors.muted,
-            selectedContainerColor = colors.accentSoft, selectedLabelColor = colors.text),
-        border = FilterChipDefaults.filterChipBorder(true, selected, borderColor = colors.line2, selectedBorderColor = colors.accent))
+    FilterChip(selected, onClick, { Text(label, Modifier.padding(horizontal = 4.dp), style = Type.label) }, Modifier.heightIn(min = 40.dp), shape = CircleShape,
+        colors = FilterChipDefaults.filterChipColors(containerColor = colors.surface, labelColor = colors.muted,
+            selectedContainerColor = colors.accentSoft, selectedLabelColor = colors.text), border = null)
 }
 
 @Composable
 internal fun SearchField(query: String, change: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
-    OutlinedTextField(query, change, modifier, singleLine = true, shape = MaterialTheme.shapes.medium, textStyle = Type.body,
+    OutlinedTextField(query, change, modifier, singleLine = true, shape = CircleShape, textStyle = Type.body,
         placeholder = { Text(hint, style = Type.body, color = colors.muted) },
         colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = colors.surface, focusedContainerColor = colors.surface,
-            unfocusedBorderColor = colors.line, focusedBorderColor = colors.accent, cursorColor = colors.accent),
+            unfocusedBorderColor = Color.Transparent, focusedBorderColor = colors.accent, cursorColor = colors.accent),
         leadingIcon = { ActionIcon(R.drawable.ic_search, tint = colors.muted) },
         trailingIcon = { if (query.isNotEmpty()) IconButton({ change("") }) { ActionIcon(R.drawable.ic_close, "Clear search") } })
 }

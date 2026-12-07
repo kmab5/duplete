@@ -157,7 +157,7 @@ internal fun ChoicePanel(groups: List<SongGroup>, selection: ReviewSelection, cl
     val sizes = remember(groups) { SelectionSizes(groups) }
     val selected = selection.draft.selected
     val totals = remember(sizes, selected) { sizes.count(selected) }
-    Column(modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Figure("%,d".format(totals.marked), "marked", Modifier.weight(1f), if (totals.marked > 0) colors.remove else colors.text)
             Figure(if (totals.marked == 0) "0" else if (totals.unknown == totals.marked) "?" else fileSize(totals.bytes),
@@ -205,21 +205,21 @@ internal fun ChoicesPage(selection: ReviewSelection, cleanup: () -> Unit, back: 
     val selected = selection.draft.selected
     val shown = remember(files, selected, showMarked) { files.filter { (it.identity in selected) == showMarked } }
     Page("review choices", back) {
-        Row(Modifier.padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Choice(showMarked, "marked (${selected.size})") { showMarked = true }
             Choice(!showMarked, "keeping (${files.size - selected.size})") { showMarked = false }
         }
         if (shown.isEmpty()) Notice(if (showMarked) "Nothing is marked for cleanup yet. Choose keepers from the library or inside a group."
             else "Every grouped file is marked for cleanup.")
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = Space.lead, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(Space.item)) {
             items(shown, key = { it.identity }) { file ->
-                Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Panel(Modifier.fillMaxWidth().animateItem()) { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(file.filename, style = Type.title, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Text(file.location(), style = Type.small, color = colors.muted)
                     Measurements(file.measurements())
-                    FileChoice(file, selection, Modifier.padding(top = 6.dp))
-                }
-                Rule()
+                    FileChoice(file, selection, Modifier.padding(top = 10.dp))
+                } }
             }
         }
         if (selected.isNotEmpty()) PrimaryButton("preview cleanup", cleanup, Modifier.fillMaxWidth().padding(vertical = 12.dp), icon = R.drawable.ic_trash)

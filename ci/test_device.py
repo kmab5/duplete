@@ -132,7 +132,7 @@ def test_document_sources(indexed_file, apk):
     tap(text="Use this folder")
     tap(text="Allow")
     node(text="2 audio files")
-    tap(text="Review song groups")
+    tap(text="song groups")
     tap(text="2 versions")
     tap(text="Compare versions", scroll=True)
     node(text="Why these versions match")
@@ -277,7 +277,7 @@ def main():
     for _ in range(2):
         tap(text="Scan again")
         node(text="1 audio file")
-        tap(text="Browse all audio")
+        tap(text="audio files")
         node(text=directory + filename)
         tap(description="Play " + filename)
         tap(description="Pause " + filename)

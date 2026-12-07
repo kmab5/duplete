@@ -124,7 +124,7 @@ internal fun ListeningControls(player: ReviewPlayer, first: AudioFile, second: A
         state.position == 0L -> "ready"
         else -> "paused"
     }
-    Column(Modifier.fillMaxWidth().background(colors.surface, MaterialTheme.shapes.large).padding(16.dp)) {
+    Column(Modifier.fillMaxWidth().background(colors.surface, MaterialTheme.shapes.large).padding(18.dp)) {
         val side = if (second == null) "" else if (active == first) "version A, " else "version B, "
         Text(side + status, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             style = Type.mono, color = if (state.playing && bound) colors.accentText else colors.muted)
@@ -169,7 +169,7 @@ internal fun ListeningControls(player: ReviewPlayer, first: AudioFile, second: A
                 enabled = ready, muted = true)
         }
         if (second != null) {
-            Rule(Modifier.padding(top = 12.dp))
+            Spacer(Modifier.height(8.dp))
             SwitchRow("switch at the same time", state.linked, player::setLinked,
                 if (state.linked) "A and B share one position." else "Each version remembers its own position.")
         }

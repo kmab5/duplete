@@ -62,15 +62,14 @@ private fun ColumnScope.Report(cleanup: CleanupController) {
         } + listOfNotNull(freed.takeIf { it > 0 }?.let { "${fileSize(it)} freed" })
         Measurements(summary, Modifier.padding(top = 4.dp, bottom = 8.dp))
     }
-    LazyColumn(Modifier.weight(1f)) {
+    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.item), contentPadding = PaddingValues(vertical = Space.lead)) {
         items(outcomes, key = { it.item.file.identity }) { result ->
-            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Panel(Modifier.fillMaxWidth()) { Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(result.status.label(), style = Type.mono, color = result.status.tone())
                 Text(result.item.file.filename, style = Type.label, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Text(result.detail, style = Type.small)
                 Text(result.item.file.location(), style = Type.small, color = colors.muted)
-            }
-            Rule()
+            } }
         }
     }
     FlowRow(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -89,7 +88,7 @@ private fun ColumnScope.Preview(cleanup: CleanupController, launch: (PendingInte
     val known = actionable.sumOf { it.item.file.size ?: 0 }
     val unknown = actionable.count { it.item.file.size == null }
     val keepers = cleanup.keepers
-    Text("${actionable.size} to remove", style = Type.title)
+    Text("${actionable.size} to remove", style = Type.display)
     Measurements(listOfNotNull(
         fileSize(known) + if (unknown > 0) " + $unknown unknown" else "",
         "${keepers.size} staying",
@@ -101,21 +100,20 @@ private fun ColumnScope.Preview(cleanup: CleanupController, launch: (PendingInte
             (if (cleanup.emptied.size == 1) "that group" else "those groups") + " is marked.",
             icon = R.drawable.ic_alert, tone = colors.open)
     }
-    LazyColumn(Modifier.weight(1f)) {
+    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.item), contentPadding = PaddingValues(bottom = Space.lead)) {
         section("to Android trash", trash)
         section("deleted permanently", permanent)
         section("can’t be removed", skipped, showDetail = true)
         if (keepers.isNotEmpty()) {
-            item("keeping-title") { SectionTitle("staying in these groups (${keepers.size})", Modifier.padding(top = 20.dp, bottom = 4.dp)) }
+            item("keeping-title") { SectionTitle("staying in these groups (${keepers.size})", Modifier.padding(top = 16.dp, bottom = 4.dp)) }
             items(keepers, key = { "keep:" + it.identity }) { file ->
-                Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                Panel(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ActionIcon(R.drawable.ic_check, size = 14.dp, tint = colors.keep)
                         Text(file.filename, style = Type.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     Text(file.location(), Modifier.padding(start = 22.dp), style = Type.small, color = colors.muted)
                 }
-                Rule()
             }
         }
     }
@@ -146,16 +144,15 @@ private fun ColumnScope.Preview(cleanup: CleanupController, launch: (PendingInte
 private fun LazyListScope.section(title: String, checks: List<CleanupCheck>, showDetail: Boolean = false) {
     if (checks.isEmpty()) return
     item("title:$title") {
-        SectionTitle("$title (${checks.size})", Modifier.padding(top = 20.dp, bottom = 4.dp))
+        SectionTitle("$title (${checks.size})", Modifier.padding(top = 16.dp, bottom = 4.dp))
     }
     items(checks, key = { it.item.file.identity }) { check ->
         val file = check.item.file
-        Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Panel(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) { Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(file.filename, style = Type.label, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Text(file.location(), style = Type.small, color = colors.muted)
             if (showDetail) Text(check.detail, style = Type.small, color = colors.open)
             else Measurements(listOfNotNull(file.codec, file.bitrate, file.size?.let(::fileSize)))
-        }
-        Rule()
+        } }
     }
 }

@@ -41,12 +41,12 @@ internal fun GroupPage(group: SongGroup, player: ReviewPlayer, selection: Review
                        back: () -> Unit) {
     val playback = rememberListPlayback(player, group.files)
     Page(group.title, back, actions = { QuietButton("edit group", edit) }) {
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(Space.item)) {
             item("summary") {
-                Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.padding(bottom = Space.item), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     if (group.manual) Text("You grouped these files yourself.", style = Type.small, color = colors.accentText)
-                    ChoicePanel(remember(group) { listOf(group) }, selection, cleanup)
-                    Rule()
+                    Panel(Modifier.fillMaxWidth()) { ChoicePanel(remember(group) { listOf(group) }, selection, cleanup) }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         SectionTitle("${group.files.size} versions", Modifier.weight(1f))
                         SecondaryButton("compare versions", compare, icon = R.drawable.ic_compare)
@@ -54,7 +54,7 @@ internal fun GroupPage(group: SongGroup, player: ReviewPlayer, selection: Review
                 }
             }
             items(group.files, key = { it.identity }) { file ->
-                VersionRow(file, group.reasons[file.identity], playback, selection, { inspect(file) }, { separate(file.identity) })
+                VersionRow(file, group.reasons[file.identity], playback, selection, { inspect(file) }, { separate(file.identity) }, Modifier.animateItem())
             }
         }
     }
@@ -62,13 +62,14 @@ internal fun GroupPage(group: SongGroup, player: ReviewPlayer, selection: Review
 
 @Composable
 private fun VersionRow(file: AudioFile, reason: String?, playback: ListPlayback, selection: ReviewSelection,
-                       inspect: () -> Unit, separate: () -> Unit) {
+                       inspect: () -> Unit, separate: () -> Unit, modifier: Modifier = Modifier) {
     val marked = file.identity in selection.draft.selected
     val verdict = if (selection.isTied(file)) Verdict.Choose else if (marked) Verdict.Remove else Verdict.Keep
     val rail by animateColorAsState(verdict.tone(), label = "verdict")
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).background(colors.surface, MaterialTheme.shapes.large)
-        .drawBehind { drawRect(rail, Offset(0f, 14.dp.toPx()), Size(3.dp.toPx(), size.height - 28.dp.toPx())) }
-        .padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 6.dp)) {
+    Column(modifier.fillMaxWidth().background(colors.surface, MaterialTheme.shapes.large)
+        .drawBehind { drawRoundRect(rail, Offset(0f, 20.dp.toPx()), Size(4.dp.toPx(), size.height - 40.dp.toPx()),
+            androidx.compose.ui.geometry.CornerRadius(4.dp.toPx())) }
+        .padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ListPlayButton(playback, file)
             Column(Modifier.weight(1f)) {
@@ -78,14 +79,14 @@ private fun VersionRow(file: AudioFile, reason: String?, playback: ListPlayback,
             }
         }
         ListPlaybackProgress(playback, file)
-        Measurements(file.measurements(), Modifier.padding(top = 10.dp), colors.text)
+        Measurements(file.measurements(), Modifier.padding(top = 14.dp), colors.text)
         Text(if (file.folder.isBlank() || file.source == "Device audio") file.location() else file.folder + "\nfrom " + file.source,
             Modifier.padding(top = 4.dp), style = Type.small, color = colors.muted)
         if (reason != null) {
-            Text("why it matched", Modifier.padding(top = 12.dp), style = Type.small, color = colors.muted)
-            Evidence(reason)
+            Text("why it matched", Modifier.padding(top = 14.dp, bottom = 2.dp), style = Type.small, color = colors.muted)
+            Evidence(reason, style = Type.small)
         }
-        FileChoice(file, selection, Modifier.padding(top = 12.dp))
+        FileChoice(file, selection, Modifier.padding(top = 16.dp))
         Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             QuietButton("file details", inspect, Modifier.offset(x = (-12).dp))
             QuietButton("separate file", separate, muted = true)
@@ -104,7 +105,7 @@ internal fun ComparePage(group: SongGroup, player: ReviewPlayer, selection: Revi
     val a = remember(first) { first.comparisonFields() }
     val b = remember(second) { second.comparisonFields() }
     Page("compare versions", back) {
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.item), contentPadding = PaddingValues(bottom = 24.dp)) {
             item("pickers") {
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     VersionPicker("A", first, group.files, second.identity, Modifier.weight(1f).fillMaxHeight()) { firstId = it }
@@ -112,14 +113,14 @@ internal fun ComparePage(group: SongGroup, player: ReviewPlayer, selection: Revi
                 }
             }
             item("evidence") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.padding(vertical = Space.lead), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     SectionTitle("why these versions match")
                     Evidence(remember(first, second, group.manual) { pairEvidence(first, second, group.manual) })
                 }
             }
             item("listening") { ListeningControls(player, first, second) }
             item("choices") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.padding(vertical = Space.lead), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionTitle("cleanup selection")
                     for ((label, file) in listOf("A" to first, "B" to second)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -139,16 +140,16 @@ internal fun ComparePage(group: SongGroup, player: ReviewPlayer, selection: Revi
             if (fields.isEmpty()) item { Notice("Every displayed field matches.") }
             items(fields, key = { it }) { field ->
                 val differs = a[field] != b[field]
-                Column {
+                Column(Modifier.fillMaxWidth().background(if (differs) colors.surface else androidx.compose.ui.graphics.Color.Transparent,
+                    MaterialTheme.shapes.medium).padding(horizontal = 14.dp, vertical = 10.dp)) {
                     Text(field.lowercase(), style = Type.small, color = if (differs) colors.accentText else colors.muted)
-                    Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         for (value in listOf(a[field], b[field])) {
                             Text(value ?: "unknown", Modifier.weight(1f), style = Type.body,
                                 fontWeight = if (differs) FontWeight.Medium else FontWeight.Normal,
                                 color = if (value == null || !differs) colors.muted else colors.text)
                         }
                     }
-                    Rule()
                 }
             }
         }
@@ -218,7 +219,6 @@ internal fun GroupEditor(files: List<AudioFile>, initial: Set<String>, save: (Se
                         Text(file.folder + file.filename, style = Type.small, color = colors.muted)
                     }
                 }
-                Rule()
             }
         }
         PrimaryButton("save group", { save(selected, initial - selected) }, Modifier.fillMaxWidth().padding(vertical = 12.dp),

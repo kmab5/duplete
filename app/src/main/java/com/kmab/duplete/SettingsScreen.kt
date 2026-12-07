@@ -44,27 +44,30 @@ internal fun SettingsPage(settings: LibrarySettings, change: (LibrarySettings) -
 
 @Composable
 private fun ScanOptions(settings: LibrarySettings, change: (LibrarySettings) -> Unit) {
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.lead)) {
         SectionTitle("scanning")
+        Panel(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 18.dp, vertical = 6.dp)) {
         SwitchRow("include device audio", settings.deviceAudio, { change(settings.copy(deviceAudio = it)) },
             "Everything Android has indexed as music.")
         SwitchRow("include subfolders of selected folders", settings.nestedFolders, { change(settings.copy(nestedFolders = it)) })
         SwitchRow("scan when sources change", settings.autoScan, { change(settings.copy(autoScan = it)) })
+        }
     }
 }
 
 @Composable
 private fun ListOptions(settings: LibrarySettings, change: (LibrarySettings) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.section)) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.lead)) {
             SectionTitle("appearance")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemeMode.entries.forEach { mode -> Choice(settings.theme == mode, mode.label) { change(settings.copy(theme = mode)) } }
             }
         }
-        Column {
-            SectionTitle("file list", Modifier.padding(bottom = 8.dp))
-            Text("sort by", style = Type.body)
+        Column(verticalArrangement = Arrangement.spacedBy(Space.lead)) {
+            SectionTitle("file list")
+            Panel(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)) {
+            Text("sort by", Modifier.padding(bottom = 6.dp), style = Type.body)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LibraryOrder.entries.forEach { order -> Choice(settings.order == order, order.label.lowercase()) { change(settings.copy(order = order)) } }
             }
@@ -72,9 +75,10 @@ private fun ListOptions(settings: LibrarySettings, change: (LibrarySettings) -> 
             SwitchRow("show artist", settings.showArtist, { change(settings.copy(showArtist = it)) })
             SwitchRow("show folder paths", settings.showFolder, { change(settings.copy(showFolder = it)) })
             SwitchRow("compact rows", settings.compact, { change(settings.copy(compact = it)) })
-            Text("results per page", Modifier.padding(top = 8.dp), style = Type.body)
+            Text("results per page", Modifier.padding(top = 8.dp, bottom = 6.dp), style = Type.body)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(20, 40, 80).forEach { count -> Choice(settings.pageSize == count, count.toString()) { change(settings.copy(pageSize = count)) } }
+            }
             }
         }
     }
@@ -117,9 +121,9 @@ internal fun SourcesPage(sources: List<ScanSource>, settings: LibrarySettings, g
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Text("Duplete scans the places listed here. Folders are read with their subfolders unless you turn that off in settings.",
                 style = Type.small, color = colors.muted)
-            SectionTitle("device audio", Modifier.padding(top = Space.section, bottom = 4.dp))
-            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SectionTitle("device audio", Modifier.padding(top = Space.section, bottom = Space.lead))
+            Panel(Modifier.fillMaxWidth()) { FlowRow(Modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ActionIcon(R.drawable.ic_note, tint = if (granted && settings.deviceAudio) colors.keep else colors.muted)
                 Text(when {
                     !settings.deviceAudio -> "Turned off in settings. Only the locations below are scanned."
@@ -128,14 +132,14 @@ internal fun SourcesPage(sources: List<ScanSource>, settings: LibrarySettings, g
                     else -> "Not allowed yet."
                 }, Modifier.weight(1f), style = Type.body)
                 if (!granted && settings.deviceAudio) SecondaryButton(if (settingsNeeded) "open settings" else "allow audio access", onPermission)
-            }
-            Rule()
+            } }
             SectionTitle(if (sources.isEmpty()) "folders and files" else "folders and files (${sources.size})",
-                Modifier.padding(top = Space.section, bottom = 4.dp))
+                Modifier.padding(top = Space.section, bottom = Space.lead))
             if (sources.isEmpty()) Notice("Add a folder for downloads that Android hasn’t indexed, or pick single files.")
             sources.forEach { source ->
                 val tree = DocumentsContract.isTreeUri(source.uri)
-                Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically,
+                Panel(Modifier.fillMaxWidth().padding(bottom = Space.item), padding = PaddingValues(start = 16.dp, top = 8.dp, end = 6.dp, bottom = 8.dp)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     ActionIcon(if (tree) R.drawable.ic_folder else R.drawable.ic_file, tint = colors.muted)
                     Column(Modifier.weight(1f)) {
@@ -145,8 +149,7 @@ internal fun SourcesPage(sources: List<ScanSource>, settings: LibrarySettings, g
                     androidx.compose.material3.IconButton({ onRemove(source) }) {
                         ActionIcon(R.drawable.ic_close, "Remove ${source.label} from scan sources", tint = colors.muted)
                     }
-                }
-                Rule()
+                } }
             }
         }
         FlowRow(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

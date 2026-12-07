@@ -72,14 +72,15 @@ internal fun FilePage(file: AudioFile, player: ReviewPlayer, selection: ReviewSe
 
 @Composable
 private fun Facts(title: String, fields: Map<String, String>) {
-    Column {
-        SectionTitle(title, Modifier.padding(bottom = 4.dp))
-        fields.forEach { (label, value) ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(label, Modifier.weight(.8f), style = Type.small, color = colors.muted)
-                Text(value, Modifier.weight(1.5f), style = Type.body)
+    Column(verticalArrangement = Arrangement.spacedBy(Space.lead)) {
+        SectionTitle(title)
+        Panel(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
+            fields.forEach { (label, value) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(label, Modifier.weight(.8f), style = Type.small, color = colors.muted)
+                    Text(value, Modifier.weight(1.5f), style = Type.body)
+                }
             }
-            Rule()
         }
     }
 }

@@ -90,15 +90,18 @@ internal object Type {
 }
 
 internal object Space {
-    val gutter = 16.dp
-    val wideGutter = 28.dp
-    val section = 28.dp
-    val row = 12.dp
+    val gutter = 20.dp
+    val wideGutter = 32.dp
+    val section = 32.dp
+    /** Between blocks that belong to one list. */
+    val item = 8.dp
+    /** Between a heading and what it introduces. */
+    val lead = 12.dp
     val maxContent = 760.dp
 }
 
-private val shapes = Shapes(extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(6.dp),
-    medium = RoundedCornerShape(9.dp), large = RoundedCornerShape(14.dp), extraLarge = RoundedCornerShape(14.dp))
+private val shapes = Shapes(extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp), large = RoundedCornerShape(22.dp), extraLarge = RoundedCornerShape(28.dp))
 
 internal val colors: DupleteColors
     @Composable @ReadOnlyComposable get() = LocalColors.current

@@ -16,7 +16,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -26,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
@@ -40,6 +42,7 @@ internal sealed interface Route {
     data object Settings : Route
     data object Licenses : Route
     data object Choices : Route
+    data object Quick : Route
     data class Group(val members: List<String>) : Route
     data class Compare(val members: List<String>) : Route
     data class File(val id: String) : Route
@@ -50,6 +53,7 @@ internal sealed interface Route {
         Settings -> "settings"
         Licenses -> "licenses"
         Choices -> "choices"
+        Quick -> "quick"
         is Group -> "group\u0000" + members.joinToString("\u0001")
         is Compare -> "compare\u0000" + members.joinToString("\u0001")
         is File -> "file\u0000$id"
@@ -66,6 +70,7 @@ internal sealed interface Route {
                 "settings" -> Settings
                 "licenses" -> Licenses
                 "choices" -> Choices
+                "quick" -> Quick
                 "group" -> Group(members)
                 "compare" -> Compare(members)
                 "file" -> File(rest)
@@ -132,7 +137,7 @@ internal fun DupleteApp(
                 pages.SaveableStateProvider("${shown.depth}:${shown.route?.encode()}") {
                     when (val route = shown.route) {
                         null -> Home(state, granted, denied, settingsNeeded, sources, settings, visible, groups, selection, player,
-                            destination, { destination = it }, ::push, onAction, onCancel,
+                            destination, { if (it == Destination.Review) push(Route.Quick) else destination = it }, ::push, onAction, onCancel,
                             onCleanup = { player.clear(); onCleanup(groups) })
                         Route.Sources -> SourcesPage(sources, settings, granted, settingsNeeded,
                             onPermission = { pop(); onPermission() }, onFolder = { pop(); onFolder() }, onFiles = { pop(); onFiles() },
@@ -140,6 +145,8 @@ internal fun DupleteApp(
                         Route.Settings -> SettingsPage(settings, onConfigure, { push(Route.Licenses) }, ::pop)
                         Route.Licenses -> LicensesPage(::pop)
                         Route.Choices -> ChoicesPage(selection, { player.clear(); onCleanup(groups) }, ::pop)
+                        Route.Quick -> QuickReviewPage(groups, player, selection, { player.clear(); onCleanup(groups) },
+                            { push(Route.Group(Route.anchor(it))) }, ::pop)
                         is Route.Group -> {
                             val group = remember(groups, route) { find(route.members) }
                             if (group == null) MissingPage("group", "These versions are no longer grouped. A cleanup or rescan changed them.", ::pop)
@@ -205,7 +212,7 @@ private fun Home(
             val wide = maxWidth >= 640.dp
             val gutter = if (wide) Space.wideGutter else Space.gutter
             Row {
-                if (wide) NavigationRail(containerColor = colors.surface, contentColor = colors.text) {
+                if (wide) NavigationRail(containerColor = colors.bg, contentColor = colors.text) {
                     Spacer(Modifier.height(8.dp))
                     Destination.entries.forEach { tab ->
                         NavigationRailItem(destination == tab, { go(tab) }, { ActionIcon(tab.icon, size = 22.dp) },
@@ -236,14 +243,16 @@ private fun Home(
                                     }
                                     val browse: @Composable () -> Unit = { if (visible.isNotEmpty()) CollectionLinks(groups.size, visible.size, go) }
                                     val clean: @Composable () -> Unit = {
-                                        if (groups.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        if (groups.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(Space.lead)) {
                                             SectionTitle("cleanup")
-                                            ChoicePanel(selection.groups, selection, onCleanup, explain = true, review = { push(Route.Choices) })
+                                            Panel(Modifier.fillMaxWidth(), padding = PaddingValues(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 8.dp)) {
+                                                ChoicePanel(selection.groups, selection, onCleanup, explain = true, review = { push(Route.Choices) })
+                                            }
                                         } else if (state is LibraryState.Results && state.files.isNotEmpty()) {
                                             Notice("No song has more than one version here, so there is nothing to clean up.")
                                         }
                                     }
-                                    val pad = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 28.dp)
+                                    val pad = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 28.dp)
                                     if (wide) Row(pad, horizontalArrangement = Arrangement.spacedBy(40.dp)) {
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.section)) { scan(); browse() }
                                         Column(Modifier.weight(1f)) { clean() }
@@ -254,7 +263,7 @@ private fun Home(
                         }
                     }
                     if (!wide && WindowInsets.ime.getBottom(LocalDensity.current) == 0)
-                        NavigationBar(containerColor = colors.surface, contentColor = colors.text, windowInsets = WindowInsets(0)) {
+                        NavigationBar(containerColor = colors.bg, contentColor = colors.text, windowInsets = WindowInsets(0), tonalElevation = 0.dp) {
                             Destination.entries.forEach { tab ->
                                 NavigationBarItem(destination == tab, { go(tab) }, { ActionIcon(tab.icon, size = 22.dp) },
                                     label = { Text(tab.title, style = Type.small) }, colors = NavigationBarItemDefaults.colors(
@@ -270,18 +279,26 @@ private fun Home(
 
 @Composable
 private fun CollectionLinks(groups: Int, tracks: Int, open: (Destination) -> Unit) {
-    Column {
-        Rule()
-        listOf(Destination.Groups to groups, Destination.Audio to tracks).forEach { (target, count) ->
-            Row(Modifier.fillMaxWidth().clickable { open(target) }.heightIn(min = 60.dp).padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                ActionIcon(target.icon, tint = colors.muted)
-                Text(if (target == Destination.Groups) "review song groups" else "browse all audio",
-                    Modifier.weight(1f), style = Type.title)
-                Text("%,d".format(count), style = Type.mono, color = colors.muted)
-                ActionIcon(R.drawable.ic_next, size = 16.dp, tint = colors.muted)
+    Column(verticalArrangement = Arrangement.spacedBy(Space.item)) {
+        if (groups > 0) Panel(Modifier.fillMaxWidth(), { open(Destination.Review) }, "Start quick review", tone = colors.accentSoft) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("quick review", style = Type.title)
+                    Text("Hear two versions side by side and decide as you go.", style = Type.small, color = colors.muted)
+                }
+                Box(Modifier.size(44.dp).background(colors.accent, CircleShape), contentAlignment = Alignment.Center) {
+                    ActionIcon(R.drawable.ic_listen_play, size = 18.dp, tint = colors.onAccent)
+                }
             }
-            Rule()
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.item)) {
+            listOf(Destination.Groups to groups, Destination.Audio to tracks).forEach { (target, count) ->
+                Panel(Modifier.weight(1f), { open(target) }, if (target == Destination.Groups) "Open song groups" else "Open all files") {
+                    ActionIcon(target.icon, tint = colors.muted)
+                    Text("%,d".format(count), Modifier.padding(top = 14.dp), style = Type.stat)
+                    Text(if (target == Destination.Groups) "song groups" else "audio files", style = Type.small, color = colors.muted)
+                }
+            }
         }
     }
 }
@@ -337,9 +354,9 @@ private fun ScanPanel(
         if (results != null && results.unavailable.isNotEmpty())
             Notice("Couldn’t read: " + results.unavailable.joinToString(), Modifier.padding(top = 4.dp), icon = R.drawable.ic_alert, tone = colors.open)
         results?.notice?.let { Notice(it, Modifier.padding(top = 4.dp), icon = R.drawable.ic_alert, tone = colors.open) }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(20.dp))
         if (state is LibraryState.Scanning && canScan) {
-            val bar = Modifier.fillMaxWidth().height(4.dp)
+            val bar = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
             val total = state.total
             if (total != null && total > 0) {
                 val fraction by animateFloatAsState(state.found.toFloat() / total, label = "scan progress")
