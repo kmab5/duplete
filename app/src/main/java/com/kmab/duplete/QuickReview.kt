@@ -18,6 +18,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -61,7 +62,7 @@ internal fun quickPair(group: SongGroup, marked: Set<String>): Pair<AudioFile, A
  */
 @Composable
 internal fun QuickReviewPage(groups: List<SongGroup>, player: ReviewPlayer, selection: ReviewSelection,
-                             cleanup: () -> Unit, openGroup: (SongGroup) -> Unit, back: () -> Unit) {
+                             cleanup: () -> Unit, openGroup: (SongGroup) -> Unit, separate: (String) -> Unit, back: () -> Unit) {
     if (groups.isEmpty()) {
         Page("quick review", back) {
             Notice("No song has more than one version yet. Scan your library, then come back to compare them two at a time.")
@@ -134,11 +135,11 @@ internal fun QuickReviewPage(groups: List<SongGroup>, player: ReviewPlayer, sele
                     val files = if (current) group.files else emptyList()
                     val top: @Composable (Modifier) -> Unit = { modifier ->
                         VersionCard("A", a, files, b.identity, selection, state, mirrored = false, modifier,
-                            listen = { listen(a) }, pick = { firstId = it })
+                            listen = { listen(a) }, pick = { firstId = it }, seek = { player.seek(a.id, it) }, separate = { separate(a.identity) })
                     }
                     val bottom: @Composable (Modifier) -> Unit = { modifier ->
                         VersionCard("B", b, files, a.identity, selection, state, mirrored = !sideways, modifier,
-                            listen = { listen(b) }, pick = { secondId = it })
+                            listen = { listen(b) }, pick = { secondId = it }, seek = { player.seek(b.id, it) }, separate = { separate(b.identity) })
                     }
                     if (sideways) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         top(Modifier.weight(1f).fillMaxHeight()); bottom(Modifier.weight(1f).fillMaxHeight())
@@ -150,7 +151,15 @@ internal fun QuickReviewPage(groups: List<SongGroup>, player: ReviewPlayer, sele
                             Modifier.align(Alignment.Center))
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = gutter).padding(top = 10.dp, bottom = 10.dp),
+                val clues = remember(first, second, group.manual) { pairEvidence(first, second, group.manual).split(" · ") }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = gutter).padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    clues.forEach { clue ->
+                        Text(clue.trim().replaceFirstChar { it.uppercase() }, Modifier.clip(CircleShape).background(colors.surface)
+                            .padding(horizontal = 12.dp, vertical = 6.dp), style = Type.small, color = colors.text, maxLines = 1)
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = gutter).padding(top = 8.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GroupBar(group, index, groups.size, group.files.count { it.identity in marked }, Modifier.weight(1f),
                         details = { openGroup(group) }) { picking = true }
@@ -164,7 +173,8 @@ internal fun QuickReviewPage(groups: List<SongGroup>, player: ReviewPlayer, sele
 
 @Composable
 private fun VersionCard(label: String, file: AudioFile, files: List<AudioFile>, other: String, selection: ReviewSelection,
-                        state: ListeningState, mirrored: Boolean, modifier: Modifier, listen: () -> Unit, pick: (String) -> Unit) {
+                        state: ListeningState, mirrored: Boolean, modifier: Modifier, listen: () -> Unit, pick: (String) -> Unit,
+                        seek: (Long) -> Unit, separate: () -> Unit) {
     val marked = file.identity in selection.draft.selected
     val tied = selection.isTied(file)
     val verdict = if (tied) Verdict.Choose else if (marked) Verdict.Remove else Verdict.Keep
@@ -211,11 +221,14 @@ private fun VersionCard(label: String, file: AudioFile, files: List<AudioFile>, 
             .padding(horizontal = 6.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(file.title, style = Type.headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(listOfNotNull(file.codec, file.bitrate).joinToString("  ").ifEmpty { "unknown format" },
-                    style = Type.stat, color = if (playing) colors.accentText else colors.text)
+                    Modifier.padding(top = 2.dp), style = Type.stat, color = if (playing) colors.accentText else colors.text)
                 Measurements(listOfNotNull(file.rate, file.depth, file.length, file.size?.let(::fileSize)), color = colors.text)
                 val credit = listOfNotNull(file.name.artist, file.name.version).joinToString(", ")
                 if (credit.isNotBlank()) Text(credit, style = Type.small, color = colors.accentText, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val album = file.tags["Album"]
+                if (!album.isNullOrBlank()) Text(album, style = Type.small, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (tied) VerdictTag(verdict, Modifier.padding(top = 4.dp))
                 (if (current) state.error else null)?.let { Text(it, style = Type.small, color = colors.remove) }
                     ?: selection.reason(file)?.let {
@@ -230,15 +243,8 @@ private fun VersionCard(label: String, file: AudioFile, files: List<AudioFile>, 
         }
     }
     val progress: @Composable () -> Unit = {
-        val fraction = if (current && state.duration > 0) state.position.toFloat() / state.duration else 0f
-        val shown by animateFloatAsState(fraction, label = "position")
-        val track = colors.bg.copy(alpha = .5f)
-        val fill = colors.accent
-        Canvas(Modifier.fillMaxWidth().height(3.dp)) {
-            val radius = CornerRadius(size.height)
-            drawRoundRect(track, cornerRadius = radius)
-            if (shown > 0f) drawRoundRect(fill, Offset.Zero, Size(size.width * shown.coerceIn(0f, 1f), size.height), radius)
-        }
+        SeekBar(if (current) state.position else 0, if (current) state.duration else 0, current && state.ready, seek,
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp))
     }
     val actions: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth().height(52.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -248,8 +254,18 @@ private fun VersionCard(label: String, file: AudioFile, files: List<AudioFile>, 
             DecideButton(Verdict.Remove, marked, "Remove ${file.filename}") { if (!marked) selection.toggle(file) }
         }
     }
-    Column(modifier.clip(MaterialTheme.shapes.large).background(tint).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (mirrored) { actions(); progress(); body(); header() } else { header(); body(); progress(); actions() }
+    val leave: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Row(Modifier.clip(CircleShape).clickable(onClickLabel = "Remove ${file.filename} from this group", role = Role.Button, onClick = separate)
+                .heightIn(min = 40.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ActionIcon(R.drawable.ic_close, size = 14.dp, tint = colors.muted)
+                Text("remove from group", style = Type.small, color = colors.muted)
+            }
+        }
+    }
+    Column(modifier.clip(MaterialTheme.shapes.large).background(tint).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (mirrored) { actions(); progress(); body(); leave(); header() } else { header(); leave(); body(); progress(); actions() }
     }
 }
 

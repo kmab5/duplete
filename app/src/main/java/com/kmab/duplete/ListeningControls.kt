@@ -8,6 +8,8 @@ import android.media.AudioManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -62,6 +64,7 @@ internal fun BindListeningFiles(player: ReviewPlayer, first: AudioFile, second: 
 
 internal class ListPlayback(private val player: ReviewPlayer, val state: State<ListeningState>) {
     fun toggle(file: AudioFile) = player.toggleFromList(this, file.id)
+    fun seek(file: AudioFile, milliseconds: Long) = player.seek(file.id, milliseconds)
     fun close() = player.unbind(this)
 }
 
@@ -96,18 +99,41 @@ internal fun ListPlayButton(playback: ListPlayback, file: AudioFile) {
     }
 }
 
+/** A slim position bar that can be dragged. Shows the drag target until the player catches up. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SeekBar(position: Long, duration: Long, enabled: Boolean, seek: (Long) -> Unit, modifier: Modifier = Modifier,
+                     times: Boolean = true) {
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val upper = duration.coerceAtLeast(1).toFloat()
+    val value = (dragging ?: position.toFloat()).coerceIn(0f, upper)
+    val interaction = remember { MutableInteractionSource() }
+    val tones = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent,
+        inactiveTrackColor = colors.line2, disabledThumbColor = colors.line2, disabledActiveTrackColor = colors.line2,
+        disabledInactiveTrackColor = colors.line)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Slider(value, { dragging = it }, Modifier.weight(1f).height(28.dp).semantics {
+            contentDescription = "Playback position"
+            stateDescription = if (duration > 0) "${clockTime(value.toLong())} of ${clockTime(duration)}" else clockTime(value.toLong())
+        }, enabled = enabled && duration > 0, valueRange = 0f..upper, onValueChangeFinished = {
+            dragging?.let { seek(it.toLong()) }
+            dragging = null
+        }, colors = tones, interactionSource = interaction,
+            thumb = { Box(Modifier.size(14.dp).background(if (enabled && duration > 0) colors.accent else colors.line2, CircleShape)) },
+            track = { SliderDefaults.Track(it, Modifier.height(4.dp), enabled && duration > 0, tones,
+                drawStopIndicator = null, thumbTrackGapSize = 0.dp) })
+        if (times) Text(clockTime(value.toLong()) + " / " + (if (duration > 0) clockTime(duration) else "–:––"),
+            style = Type.mono, color = colors.muted)
+    }
+}
+
 @Composable
 internal fun ListPlaybackProgress(playback: ListPlayback, file: AudioFile) {
     val state = playback.state.value
     if (state.uri != file.id) return
     state.error?.let { Text(it, Modifier.padding(top = 4.dp), style = Type.small, color = colors.remove) }
-    if (state.error == null && state.duration > 0 && (state.wantsPlay || state.position > 0)) {
-        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            LinearProgressIndicator({ state.position.toFloat() / state.duration }, Modifier.weight(1f).height(3.dp),
-                color = colors.accent, trackColor = colors.line, gapSize = 0.dp, drawStopIndicator = {})
-            Text("${clockTime(state.position)} / ${clockTime(state.duration)}", style = Type.mono, color = colors.muted)
-        }
-    }
+    if (state.error == null && (state.wantsPlay || state.position > 0))
+        SeekBar(state.position, state.duration, state.ready, { playback.seek(file, it) }, Modifier.padding(top = 4.dp))
 }
 
 @Composable

@@ -113,7 +113,7 @@ class ScreenRenderTest {
             render("11-editor", theme) { GroupEditor(files, yellow.files.map { it.identity }.toSet(), { _, _ -> }) {} }
             render("12-settings", theme) { SettingsPage(settings, {}, {}) {} }
             render("13-sources", theme) { SourcesPage(emptyList(), settings, false, false, {}, {}, {}, {}) {} }
-            render("16-quick-review", theme) { QuickReviewPage(groups, player, selection, {}, {}) {} }
+            render("16-quick-review", theme) { QuickReviewPage(groups, player, selection, {}, {}, {}) {} }
             cleanup.open(groups, selection.draft)
             render("14-cleanup-preview", theme) { CleanupScreen(cleanup) {} }
             cleanup.requestPermanent()
@@ -138,7 +138,7 @@ class ScreenRenderTest {
         render("$prefix-group", ThemeMode.Dark) { GroupPage(yellow, player, selection, {}, {}, {}, {}, {}, {}) }
         render("$prefix-compare", ThemeMode.Dark) { ComparePage(yellow, player, selection) {} }
         render("$prefix-settings", ThemeMode.Dark) { SettingsPage(settings, {}, {}) {} }
-        render("$prefix-quick", ThemeMode.Dark) { QuickReviewPage(groups, player, selection, {}, {}) {} }
+        render("$prefix-quick", ThemeMode.Dark) { QuickReviewPage(groups, player, selection, {}, {}, {}) {} }
         player.close()
     }
 

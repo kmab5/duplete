@@ -146,7 +146,7 @@ internal fun DupleteApp(
                         Route.Licenses -> LicensesPage(::pop)
                         Route.Choices -> ChoicesPage(selection, { player.clear(); onCleanup(groups) }, ::pop)
                         Route.Quick -> QuickReviewPage(groups, player, selection, { player.clear(); onCleanup(groups) },
-                            { push(Route.Group(Route.anchor(it))) }, ::pop)
+                            { push(Route.Group(Route.anchor(it))) }, separate, ::pop)
                         is Route.Group -> {
                             val group = remember(groups, route) { find(route.members) }
                             if (group == null) MissingPage("group", "These versions are no longer grouped. A cleanup or rescan changed them.", ::pop)
