@@ -51,9 +51,6 @@ internal fun LibraryScreen(
     var destination by rememberSaveable { mutableStateOf(Destination.Library) }
     val pages = rememberSaveableStateHolder()
     val player = rememberReviewPlayer()
-    BackHandler(destination != Destination.Library && !showSources && !showSettings && detailId == null && groupId == null && editing == null) {
-        destination = Destination.Library
-    }
     val device = granted && settings.deviceAudio
     val canScan = device || sources.isNotEmpty()
     val files = when (state) {
@@ -62,16 +59,21 @@ internal fun LibraryScreen(
         else -> emptyList()
     }
     val visible = remember(files, settings.order, settings.descending) { settings.arrange(files) }
+    val openGroup = remember(groups, groupId) {
+        groupId?.let { id -> groups.firstOrNull { group -> group.files.any { it.identity == id } } }
+    }
+    val detail = remember(files, detailId) { detailId?.let { id -> files.find { it.id == id } } }
+    BackHandler(destination != Destination.Library && !showSources && !showSettings && detail == null && openGroup == null && editing == null) {
+        destination = Destination.Library
+    }
     MaterialTheme(colorScheme = darkColorScheme(primary = lavender, onPrimary = ink, background = ink,
         onBackground = paper, surface = panel, onSurface = paper, onSurfaceVariant = quiet,
         surfaceContainer = panel, surfaceContainerHigh = Color(0xFF302B35),
         secondaryContainer = Color(0xFF493951), onSecondaryContainer = paper,
         outline = Color(0xFF918496), outlineVariant = Color(0xFF3C3540))) {
         if (showSettings) SettingsDialog(settings, onConfigure) { showSettings = false }
-        val openGroup = groups.firstOrNull { group -> group.files.any { it.identity == groupId } }
         val groupScreen = androidx.compose.runtime.key(groupId) { rememberSaveableStateHolder() }
         val editIds = editing
-        val detail = detailId?.let { id -> files.find { it.id == id } }
         when {
             editIds != null -> GroupEditor(files, editIds.toSet(), { picked, removed ->
                 groupFiles(picked, removed)

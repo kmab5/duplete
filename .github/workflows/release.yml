@@ -11,26 +11,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  checks:
-    uses: ./.github/workflows/check.yml
-  release:
-    needs: checks
-    permissions:
-      contents: write
+  approved:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Check version and approved revision
-        shell: bash
-        run: |
-          set -euo pipefail
-          git merge-base --is-ancestor HEAD origin/main
-          base=$(sed -n 's/^duplete\.version=//p' gradle.properties)
-          iteration=$(git rev-list --count --first-parent HEAD)
-          [[ "$GITHUB_REF_NAME" == "v$base-$iteration" ]]
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]*$ ]]
+          persist-credentials: false
+      - name: Verify tag, version and first-parent approval
+        run: python3 ci/verify_release.py --revision HEAD --tag "$GITHUB_REF_NAME" --approved-main origin/main
+
+  checks:
+    needs: approved
+    uses: ./.github/workflows/check.yml
+
+  build:
+    needs: checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -41,7 +43,7 @@ jobs:
             JAVA_HOME="$JAVA_HOME_21_X64" "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
           fi
       - uses: gradle/actions/setup-gradle@v4
-      - name: Test and build signed universal APK
+      - name: Build signed universal APK
         env:
           DUPLETE_KEYSTORE_BASE64: ${{ secrets.DUPLETE_KEYSTORE_BASE64 }}
           DUPLETE_PASSWORD: ${{ secrets.DUPLETE_PASSWORD }}
@@ -52,28 +54,49 @@ jobs:
           trap 'rm -f "$DUPLETE_KEYSTORE"' EXIT
           printf '%s' "$DUPLETE_KEYSTORE_BASE64" | base64 --decode > "$DUPLETE_KEYSTORE"
           ./gradlew :app:assembleRelease
-      - name: Verify release artifact
+      - name: Verify and stage the signed minified APK
         run: |
           set -euo pipefail
-          apk=app/build/outputs/apk/release/app-release.apk
-          tools="$ANDROID_HOME/build-tools/36.0.0"
-          expected=ef51a0d58b4e595fc61030065ce45c3d746e3ed1f610d3fe8944ea3b8c16c3db
-          "$tools/apksigner" verify --print-certs "$apk" | grep -Fx "Signer #1 certificate SHA-256 digest: $expected"
-          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging"
-          grep -F "package: name='com.kmab.duplete' versionCode='${GITHUB_REF_NAME##*-}' versionName='${GITHUB_REF_NAME#v}'" "$RUNNER_TEMP/badging"
-          cp "$apk" "Duplete-$GITHUB_REF_NAME.apk"
-      - name: Publish APK
+          asset="Duplete-$GITHUB_REF_NAME.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$asset"
+          python3 ci/verify_release.py --apk "$asset" --tag "$GITHUB_REF_NAME" --revision HEAD --asset-name
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-release-apk
+          path: Duplete-v*.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-release-apk
+          path: release-apk
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Ensure APK verification tools are installed
+        run: |
+          if [[ ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt" ]]; then
+            JAVA_HOME="$JAVA_HOME_21_X64" "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
+          fi
+      - name: Verify and publish the single release asset
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          asset="Duplete-$GITHUB_REF_NAME.apk"
-          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes
-          fi
-          if [[ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" == true ]]; then
-            gh release upload "$GITHUB_REF_NAME" "$asset" --clobber
-            gh release edit "$GITHUB_REF_NAME" --draft=false
-          else
-            gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' | grep -Fx "$asset"
-          fi
+          tag="$GITHUB_REF_NAME"
+          asset="Duplete-$tag.apk"
+          local_apk="release-apk/$asset"
+          python3 ci/verify_release.py --apk "$local_apk" --revision HEAD --tag "$tag" --approved-main origin/main --asset-name
+          python3 ci/publish_release.py "$tag" "$local_apk"

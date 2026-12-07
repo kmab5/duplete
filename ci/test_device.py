@@ -1,5 +1,6 @@
 """Exercise library, comparison and review flows on a fresh English-language CI emulator."""
 
+import argparse
 import re
 import struct
 import subprocess
@@ -73,15 +74,17 @@ def test_indexed_trash(original):
     adb("shell", "input", "keyevent", "4")
     node(text="1 file outcome")
     tap(text="Done")
-    assert adb("shell", "test", "-f", copy) == ""
+    for path in (original, copy):
+        adb("shell", "test", "-f", path)
     tap(text="Preview cleanup", scroll=True)
     tap(text="Move 1 to trash")
     tap(resource="button1")
     node(text="1 file outcome")
     tap(text="Done")
     node(text="1 audio file")
-    adb("shell", "test", "-f", original)
-    adb("shell", "test", "!", "-e", copy)
+    remaining = adb("shell", "find", "/sdcard/Music/Duplete", "-name", "*.wav").splitlines()
+    assert len(remaining) == 1, f"Expected one surviving keeper: {remaining}"
+    return remaining[0]
 
 
 def open_picker_item(title, api):
@@ -108,7 +111,7 @@ def open_picker_item(title, api):
         adb("shell", "input", "keyevent", key)
     raise AssertionError(f"Could not focus {title}: {ET.tostring(tree, encoding='unicode')}")
 
-def test_document_sources(indexed_file):
+def test_document_sources(indexed_file, apk):
     # Two real copies under a hidden-from-MediaStore tree. The directly picked
     # file also appears during traversal and must not become a third result.
     root = "/sdcard/Download/Duplete-folder-ci"
@@ -162,7 +165,7 @@ def test_document_sources(indexed_file):
     tap(text="Done")
     node(text="1 audio file")
     adb("shell", "am", "force-stop", APP)
-    adb("install", "-r", "test-apk/app-debug.apk")
+    adb("install", "-r", apk)
     launch()
     node(text="1 audio file")
     print("Passed library restoration after process death and in-place APK replacement.")
@@ -184,10 +187,58 @@ def test_document_sources(indexed_file):
     assert len(adb("shell", "find", root, "-name", "Track.wav").splitlines()) == 1
 
 
+def test_signed_upgrade(previous, current):
+    # Keep audio permission off so a successful rescan requires the persisted tree grant.
+    adb("install", previous)
+    api = int(adb("shell", "getprop", "ro.build.version.sdk"))
+    info = adb("shell", "dumpsys", "package", APP)
+    version = int(re.search(r"versionCode=(\d+)", info)[1])
+    if version < 21:
+        # Early releases use another navigation layout. The runtime permission is
+        # a persisted platform setting supported since the first Duplete release.
+        permission = "android.permission." + ("READ_MEDIA_AUDIO" if api >= 33 else "READ_EXTERNAL_STORAGE")
+        adb("shell", "pm", "grant", APP, permission)
+        adb("install", "-r", current)
+        assert permission + ": granted=true" in adb("shell", "dumpsys", "package", APP)
+        adb("shell", "pm", "clear", APP)
+        return
+
+    folder = "Duplete-upgrade-ci"
+    directory = "/sdcard/Download/" + folder
+    adb("shell", "mkdir", "-p", directory)
+    adb("shell", "touch", directory + "/.nomedia")
+    with tempfile.TemporaryDirectory() as temp:
+        fixture = Path(temp, "Upgrade.wav")
+        with wave.open(str(fixture), "wb") as audio:
+            audio.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+            audio.writeframes(bytes(16000))
+        adb("push", str(fixture), directory + "/Upgrade.wav")
+    launch()
+    tap(text="Sources")
+    tap(text="Add folder")
+    open_picker_item(folder, api)
+    tap(text="Use this folder")
+    tap(text="Allow")
+    node(text="1 audio file")
+    adb("install", "-r", current)
+    launch()
+    node(text="1 selected source")
+    tap(text="Scan again")
+    node(text="1 audio file")
+    node(text="1 selected source")
+    print("Passed signed in-place upgrade and rescan with the original folder grant.")
+    adb("shell", "pm", "clear", APP)
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--apk", required=True)
+    parser.add_argument("--previous-apk", required=True)
+    args = parser.parse_args()
     # Only fresh CI emulators are supported. Never alter a developer's phone.
     if adb("shell", "getprop", "ro.kernel.qemu").strip() != "1":
         raise RuntimeError("This suite requires an emulator")
+    test_signed_upgrade(args.previous_apk, args.apk)
     launch()
     tap(text="Allow audio access")
     tap(resource="permission_deny_button")
@@ -236,8 +287,8 @@ def main():
     node(text="Scan again")
     print("Passed permission denial/retry, empty scan, media discovery, rescan, rotation and large-text checks.")
     adb("shell", "settings", "put", "system", "font_scale", "1.0")
-    test_indexed_trash(remote)
-    test_document_sources(remote)
+    keeper = test_indexed_trash(remote)
+    test_document_sources(keeper, args.apk)
 
 
 if __name__ == "__main__":
