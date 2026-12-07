@@ -8,6 +8,11 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
 import android.os.HandlerThread
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -38,9 +43,9 @@ internal class ReviewPlayer(private val context: Context) {
 
     private var owner: Any? = null
     private var files = emptyList<String>()
-    private var decoder: MediaPlayer? = null
+    private var decoder: Engine? = null
     private var focus: AudioFocusRequest? = null
-    // MediaPlayer reports seek completion without a timestamp. Serialize outstanding seeks.
+    // The platform player reports seek completion without a timestamp. Serialize outstanding seeks.
     private var seeking = false
     private var nextSeek: Long? = null
 
@@ -114,47 +119,122 @@ internal class ReviewPlayer(private val context: Context) {
         load(uri, at, current.wantsPlay)
     }
 
-    private fun load(uri: String, at: Long, play: Boolean) {
+    /** One decoder for one file. Events from a decoder that has been replaced are ignored. */
+    private abstract inner class Engine {
+        abstract fun start()
+        abstract fun pause()
+        abstract fun seekTo(milliseconds: Long)
+        abstract val position: Long
+        abstract fun release()
+
+        protected fun prepared(length: Long) {
+            if (this === decoder) guarded {
+                val duration = length.coerceAtLeast(0)
+                val target = limitPosition(current.position, duration)
+                current = current.copy(ready = true, duration = duration, position = target)
+                if (target > 0) seekInternal(target) else startIfRequested()
+            }
+        }
+
+        protected fun seekDone() {
+            if (this === decoder) guarded {
+                seeking = false
+                val pending = nextSeek
+                nextSeek = null
+                if (pending != null) seekInternal(pending)
+                else if (current.duration > 0 && current.position >= current.duration) pauseInternal()
+                else startIfRequested()
+            }
+        }
+
+        protected fun completed() {
+            if (this === decoder && !seeking) {
+                current = current.copy(playing = false, wantsPlay = false, position = current.duration)
+                handler.removeCallbacks(tick)
+                abandonFocus()
+            }
+        }
+    }
+
+    /** Android's own player. Quick to start and right for most files. */
+    private inner class PlatformEngine(uri: String) : Engine() {
+        private val media = MediaPlayer()
+        init {
+            try {
+                media.setAudioAttributes(attributes)
+                media.setOnErrorListener { _, _, _ -> if (this === decoder) retryWithExtractor(); true }
+                media.setOnPreparedListener { prepared(it.duration.toLong()) }
+                media.setOnSeekCompleteListener { seekDone() }
+                media.setOnCompletionListener { completed() }
+                media.setDataSource(context, Uri.parse(uri))
+                media.prepareAsync()
+            } catch (error: Exception) {
+                media.release()
+                throw error
+            }
+        }
+        override fun start() = media.start()
+        override fun pause() = media.pause()
+        override fun seekTo(milliseconds: Long) = media.seekTo(milliseconds, MediaPlayer.SEEK_CLOSEST)
+        override val position get() = media.currentPosition.toLong()
+        override fun release() = media.release()
+    }
+
+    /**
+     * Media3 reads containers itself, so it plays files the platform player refuses: MP3s with damaged
+     * headers, unusual M4A layouts, FLAC, Ogg, Opus, WAV, AMR and Matroska audio.
+     */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private inner class ExtractorEngine(uri: String) : Engine() {
+        private var announced = false
+        private val media = ExoPlayer.Builder(context).setLooper(thread.looper).build()
+        init {
+            media.addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_READY && !announced) {
+                        announced = true
+                        prepared(media.duration.takeIf { it != C.TIME_UNSET } ?: 0)
+                    } else if (playbackState == Player.STATE_ENDED) completed()
+                }
+                override fun onPlayerError(error: PlaybackException) {
+                    if (this@ExtractorEngine === decoder) fail(when (error.errorCode) {
+                        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+                        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED, PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED ->
+                            "This phone has no decoder for this file’s format."
+                        PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED, PlaybackException.ERROR_CODE_DECODING_FAILED ->
+                            "This file is damaged and can’t be played."
+                        else -> null
+                    })
+                }
+            })
+            media.setMediaItem(MediaItem.fromUri(Uri.parse(uri)))
+            media.prepare()
+        }
+        override fun start() = media.play()
+        override fun pause() = media.pause()
+        override fun seekTo(milliseconds: Long) {
+            media.seekTo(milliseconds)
+            // Media3 queues seeks itself, so the next one can go out straight away.
+            handler.post { seekDone() }
+        }
+        override val position get() = media.currentPosition
+        override fun release() = media.release()
+    }
+
+    private fun load(uri: String, at: Long, play: Boolean, extractor: Boolean = false) {
         releaseDecoder()
         current = ListeningState(uri = uri, position = at, wantsPlay = play, linked = positions.linked)
         try {
-            val media = MediaPlayer()
-            decoder = media
-            media.setAudioAttributes(attributes)
-            media.setOnErrorListener { instance, _, _ ->
-                if (instance === decoder) fail()
-                true
-            }
-            media.setOnPreparedListener { instance ->
-                if (instance === decoder) guarded {
-                    val duration = instance.duration.toLong().coerceAtLeast(0)
-                    val target = limitPosition(current.position, duration)
-                    current = current.copy(ready = true, duration = duration, position = target)
-                    if (target > 0) seekInternal(target) else startIfRequested()
-                }
-            }
-            media.setOnSeekCompleteListener { instance ->
-                if (instance === decoder) guarded {
-                    seeking = false
-                    val pending = nextSeek
-                    nextSeek = null
-                    if (pending != null) seekInternal(pending)
-                    else if (current.duration > 0 && current.position >= current.duration) pauseInternal()
-                    else startIfRequested()
-                }
-            }
-            media.setOnCompletionListener { instance ->
-                if (instance === decoder && !seeking) {
-                    current = current.copy(playing = false, wantsPlay = false, position = current.duration)
-                    handler.removeCallbacks(tick)
-                    abandonFocus()
-                }
-            }
-            media.setDataSource(context, Uri.parse(uri))
-            media.prepareAsync()
+            decoder = if (extractor) ExtractorEngine(uri) else PlatformEngine(uri)
         } catch (_: Exception) {
-            fail()
+            if (extractor) fail() else load(uri, at, play, true)
         }
+    }
+
+    private fun retryWithExtractor() {
+        val uri = current.uri ?: return fail()
+        if (current.playing) refreshPosition()
+        load(uri, current.position, current.wantsPlay, true)
     }
 
     fun toggle(uri: String) { handler.post {
@@ -194,7 +274,7 @@ internal class ReviewPlayer(private val context: Context) {
             nextSeek = target
         } else {
             seeking = true
-            decoder?.seekTo(target, MediaPlayer.SEEK_CLOSEST)
+            decoder?.seekTo(target)
         }
     }
 
@@ -244,7 +324,7 @@ internal class ReviewPlayer(private val context: Context) {
 
     private fun refreshPosition() {
         if (current.ready && current.playing && !seeking) {
-            decoder?.let { current = current.copy(position = limitPosition(it.currentPosition.toLong(), current.duration)) }
+            decoder?.let { current = current.copy(position = limitPosition(it.position, current.duration)) }
         }
     }
 
@@ -267,10 +347,10 @@ internal class ReviewPlayer(private val context: Context) {
         try { action() } catch (_: RuntimeException) { fail() }
     }
 
-    private fun fail() {
+    private fun fail(reason: String? = null) {
         releaseDecoder()
         abandonFocus()
         current = current.copy(ready = false, playing = false, wantsPlay = false,
-            error = "Couldn’t play this file. Check its location and access, then retry.")
+            error = reason ?: "Couldn’t play this file. Check its location and access, then retry.")
     }
 }

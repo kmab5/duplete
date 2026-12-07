@@ -24,6 +24,7 @@ internal fun isAudioDocument(name: String, mime: String?): Boolean {
 private val audioExtensions = setOf(
     "mp3", "m4a", "aac", "flac", "wav", "wave", "ogg", "oga", "opus", "aif", "aiff",
     "wma", "amr", "awb", "alac", "ape", "mp2", "mka", "m4b", "mid", "midi", "ac3", "dsf", "dff",
+    "m4r", "3ga", "caf", "weba", "wv", "mpc", "tta", "ec3", "eac3", "dts", "aifc", "mp1", "spx", "xmf", "rtttl", "imy", "ota",
 )
 
 internal class ScanIndex {
