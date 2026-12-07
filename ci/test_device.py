@@ -64,20 +64,22 @@ def launch():
 def wait_indexed(path):
     # scan_file returns before MediaStore publishes the row, so wait for it rather than racing the app's scan.
     name = path.rsplit("/", 1)[1]
-    adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_file", "--arg", path)
-    deadline = time.monotonic() + 45
+    deadline = time.monotonic() + 60
     while True:
+        # Ask again on each pass: Android 11 can ignore a request made right after the file is written.
+        adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_file", "--arg", path)
         rows = adb("shell", "content", "query", "--uri", "content://media/external_primary/audio/media",
                    "--projection", "_display_name:is_pending:_size")
         if any(name in row and "is_pending=0" in row and re.search(r"_size=[1-9]", row) for row in rows.splitlines()):
             return
         if time.monotonic() > deadline:
             raise AssertionError(f"MediaStore did not publish {name}: {rows}")
-        time.sleep(1)
+        time.sleep(2)
 
 
 def test_indexed_trash(original):
-    copy = "/sdcard/Music/Duplete/zz-ci-copy.wav"
+    # The scanner needs the real path, not the /sdcard link.
+    copy = "/storage/emulated/0/Music/Duplete/zz-ci-copy.wav"
     adb("shell", "cp", original, copy)
     wait_indexed(copy)
     tap(text="Scan again")
@@ -98,7 +100,9 @@ def test_indexed_trash(original):
     node(text="1 file outcome")
     tap(text="Done")
     node(text="1 audio file")
-    remaining = adb("shell", "find", "/sdcard/Music/Duplete", "-name", "*.wav").splitlines()
+    # Android 12 and later keep the trashed file beside the keeper under a .trashed- name.
+    remaining = [path for path in adb("shell", "find", "/sdcard/Music/Duplete", "-name", "*.wav").splitlines()
+                 if not path.rsplit("/", 1)[1].startswith(".trashed-")]
     assert len(remaining) == 1, f"Expected one surviving keeper: {remaining}"
     return remaining[0]
 
