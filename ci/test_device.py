@@ -61,17 +61,33 @@ def launch():
     adb("shell", "am", "start", "-W", "-n", APP + "/.MainActivity")
 
 
+def wait_indexed(path):
+    # scan_file returns before MediaStore publishes the row, so wait for it rather than racing the app's scan.
+    name = path.rsplit("/", 1)[1]
+    adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_file", "--arg", path)
+    deadline = time.monotonic() + 45
+    while True:
+        rows = adb("shell", "content", "query", "--uri", "content://media/external_primary/audio/media",
+                   "--projection", "_display_name:is_pending:_size")
+        if any(name in row and "is_pending=0" in row and re.search(r"_size=[1-9]", row) for row in rows.splitlines()):
+            return
+        if time.monotonic() > deadline:
+            raise AssertionError(f"MediaStore did not publish {name}: {rows}")
+        time.sleep(1)
+
+
 def test_indexed_trash(original):
     copy = "/sdcard/Music/Duplete/zz-ci-copy.wav"
     adb("shell", "cp", original, copy)
-    adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_file", "--arg", copy)
+    wait_indexed(copy)
     tap(text="Scan again")
     node(text="2 audio files")
     tap(text="Keep best per take", scroll=True)
     tap(text="Preview cleanup", scroll=True)
     tap(text="Move 1 to trash")
     node(resource="button1")
-    adb("shell", "input", "keyevent", "4")
+    # Decline with the dialog's own button. Back does not dismiss it on Android 15.
+    tap(resource="button2")
     node(text="1 file outcome")
     tap(text="Done")
     for path in (original, copy):
@@ -261,18 +277,7 @@ def main():
             audio.writeframes(struct.pack("<h", 0) * 8000 * 60)
         adb("shell", "mkdir", "-p", "/sdcard/" + directory)
         adb("push", str(fixture), remote)
-    # Wait for the scanner to finish rather than racing its asynchronous broadcast.
-    adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_file", "--arg", remote)
-    deadline = time.monotonic() + 45
-    while True:
-        rows = adb("shell", "content", "query", "--uri", "content://media/external_primary/audio/media",
-                   "--projection", "_display_name:is_pending:_size")
-        if any(filename in row and "is_pending=0" in row and re.search(r"_size=[1-9]", row)
-               for row in rows.splitlines()):
-            break
-        if time.monotonic() > deadline:
-            raise AssertionError(f"MediaStore did not publish the WAV fixture: {rows}")
-        time.sleep(1)
+    wait_indexed(remote)
 
     for _ in range(2):
         tap(text="Scan again")
