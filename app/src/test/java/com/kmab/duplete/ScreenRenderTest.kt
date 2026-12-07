@@ -140,6 +140,19 @@ class ScreenRenderTest {
         player.close()
     }
 
+    /** The real activity, view model and saved navigation, from launch through a rotation-style recreation. */
+    @Test fun theActivityLaunchesAndSurvivesRecreation() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        repeat(3) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300)) }
+        controller.recreate()
+        repeat(3) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300)) }
+        val view = controller.get().window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        File("build/screens").apply { mkdirs() }.resolve("00-launch.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue(view.width > 0)
+    }
+
     @Test @Config(qualifiers = "w891dp-h411dp-xhdpi") fun landscapeUsesTheWidth() = landmarks("20-landscape")
 
     @Test fun largeTextStillFits() {
