@@ -18,8 +18,10 @@ internal suspend fun verifyCopies(
     return files.map { file ->
         currentCoroutineContext().ensureActive()
         val size = file.size
-        if (size == null || size <= 0 || counts[size] == 1) return@map file
+        if (size == null || size <= 0 || counts[size] == 1) return@map if (file.digest == null) file else file.copy(digest = null)
         if (checked++ % 8 == 0) progress(checked - 1, candidates)
+        // An unchanged file keeps the hash from its last scan. Cleanup re-hashes before it removes anything.
+        if (file.digest != null) return@map file
         val hash = try {
             open(file)?.use { input ->
                 input.checkedDigest(size, buffer)

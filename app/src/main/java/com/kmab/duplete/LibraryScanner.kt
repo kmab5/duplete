@@ -8,7 +8,13 @@ import android.os.CancellationSignal
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.MediaStore
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -27,6 +33,8 @@ internal class LibraryScanner(
     private val visited = hashSetOf<Pair<String?, String>>()
     private var rowsRead = 0
 
+    private companion object { const val METADATA_READERS = 4 }
+
     suspend fun read(device: Boolean, sources: List<ScanSource>): LibraryState.Results {
         if (device) attempt("device audio") {
             for (volume in MediaStore.getExternalVolumeNames(context).sorted()) {
@@ -38,14 +46,26 @@ internal class LibraryScanner(
                 if (DocumentsContract.isTreeUri(source.uri)) readTree(source) else readFile(source)
             }
         }
-        val files = index.identified().mapIndexed { position, file ->
-            currentCoroutineContext().ensureActive()
-            if (position % 32 == 0) progress(position, "Reading metadata", index.size)
-            val old = cached[file.identity]
-            if (file.modified != null && file.size != null && old != null && file.size == old.size &&
-                file.modified == old.modified && file.id == old.id && old.tags.containsKey("Codec")) {
-                file.copy(tagTitle = old.tagTitle, artist = old.artist, tags = old.tags)
-            } else readAudioMetadata(context, file)
+        val total = index.size
+        val done = AtomicInteger()
+        val gate = Semaphore(METADATA_READERS)
+        // Opening and parsing files dominates a first scan. A few readers at once keep slow providers responsive.
+        val files = coroutineScope {
+            index.identified().map { file ->
+                async {
+                    val read = gate.withPermit {
+                        val old = cached[file.identity]
+                        val unchanged = file.modified != null && file.size != null && old != null && file.size == old.size &&
+                            file.modified == old.modified && file.id == old.id
+                        if (unchanged && old!!.tags.containsKey("Codec")) {
+                            file.copy(tagTitle = old.tagTitle, artist = old.artist, tags = old.tags, digest = old.digest)
+                        } else readAudioMetadata(context, file).copy(digest = old?.digest?.takeIf { unchanged })
+                    }
+                    val count = done.incrementAndGet()
+                    if (count % 32 == 0) progress(count, "Reading metadata", total)
+                    read
+                }
+            }.awaitAll()
         }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, AudioFile::title).thenBy(AudioFile::id))
         val verified = verifyCopies(files, { done, total -> progress(done, "Checking equal-size files", total) }) { file ->
             context.contentResolver.openInputStream(Uri.parse(file.id))
