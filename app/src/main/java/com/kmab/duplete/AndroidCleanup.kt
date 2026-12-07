@@ -60,7 +60,22 @@ internal class AndroidCleanup(private val context: Context) : CleanupBackend {
     }
 
     override suspend fun preview(items: List<CleanupItem>): List<CleanupCheck> = withContext(Dispatchers.IO) {
-        inspect(items).map { CleanupCheck(it.item, it.route, it.detail) }
+        val pinned = mutableMapOf<String, AudioFile>()
+        suspend fun pin(file: AudioFile): AudioFile {
+            if (file.modified != null || file.digest != null) return file
+            pinned[file.id]?.let { return it }
+            val hash = resolver.openInputStream(Uri.parse(file.id))?.use { it.checkedDigest(file.size) }
+                ?: throw IOException("Cannot fingerprint this document.")
+            return file.copy(digest = hash).also { pinned[file.id] = it }
+        }
+        inspect(items).map { checked ->
+            if (checked.route == CleanupRoute.Skip) CleanupCheck(checked.item, checked.route, checked.detail)
+            else try {
+                val item = CleanupItem(pin(checked.item.file), checked.item.keepers.map { pin(it) })
+                CleanupCheck(item, checked.route, checked.detail)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { CleanupCheck(checked.item, CleanupRoute.Skip, "This provider could not verify the reviewed content.") }
+        }
     }
 
     override suspend fun prepareTrash(items: List<CleanupItem>): TrashBatch = withContext(Dispatchers.IO) {
@@ -136,7 +151,7 @@ internal class AndroidCleanup(private val context: Context) : CleanupBackend {
         }
         if (!removed) return CleanupOutcome(item, CleanupStatus.Failed, "The provider declined deletion.")
         val remains = try {
-            val cursor = resolver.query(uri, arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)
+            val cursor = resolver.query(uri, arrayOf(Document.COLUMN_DOCUMENT_ID), null as Bundle?, null)
             cursor?.use { it.moveToFirst() }
         } catch (_: FileNotFoundException) { false }
         catch (_: Exception) { null }
@@ -275,6 +290,8 @@ internal class AndroidCleanup(private val context: Context) : CleanupBackend {
     }
 
     private fun documentStoragePath(uri: Uri): Pair<String, String>? {
+        if (uri.authority != "com.android.externalstorage.documents" &&
+            uri.authority != "com.android.providers.downloads.documents") return null
         val id = DocumentsContract.getDocumentId(uri)
         val volumes = context.getSystemService(StorageManager::class.java)?.storageVolumes.orEmpty()
         for (volume in volumes) {
@@ -355,7 +372,7 @@ internal class AndroidCleanup(private val context: Context) : CleanupBackend {
     }
 
     private fun <T> queryOne(uri: Uri, columns: Array<String>, extract: (Cursor) -> T): T =
-        resolver.query(uri, columns, null, null, null)?.use {
+        resolver.query(uri, columns, null as Bundle?, null)?.use {
             if (!it.moveToFirst()) throw Unavailable("The original file is no longer available.")
             extract(it)
         } ?: throw Unavailable("The provider could not read this document.")

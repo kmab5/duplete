@@ -121,12 +121,16 @@ internal class LibraryScanner(
     }
 
     private suspend fun readFile(source: ScanSource) {
-        query(source.uri, arrayOf(Document.COLUMN_DISPLAY_NAME, Document.COLUMN_SIZE)).use { cursor ->
+        val document = DocumentsContract.isDocumentUri(context, source.uri)
+        val columns = if (document) arrayOf(Document.COLUMN_DISPLAY_NAME, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)
+            else arrayOf(Document.COLUMN_DISPLAY_NAME, Document.COLUMN_SIZE)
+        query(source.uri, columns).use { cursor ->
             check(cursor.moveToFirst())
             val name = cursor.getString(0).orEmpty()
             if (isAudioDocument(name, context.contentResolver.getType(source.uri))) {
-                if (DocumentsContract.isDocumentUri(context, source.uri)) {
-                    addDocument(source.uri, DocumentsContract.getDocumentId(source.uri), name, "", cursor.getString(1)?.toLongOrNull(), null, source.label)
+                if (document) {
+                    addDocument(source.uri, DocumentsContract.getDocumentId(source.uri), name, "", cursor.getString(1)?.toLongOrNull(),
+                        cursor.getString(2)?.toLongOrNull(), source.label)
                 } else {
                     index.add(source.uri.toString(), AudioFile(source.uri.toString(), null, name, "", null, size = cursor.getString(1)?.toLongOrNull(), source = source.label))
                 }

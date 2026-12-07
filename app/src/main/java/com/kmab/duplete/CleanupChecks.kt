@@ -11,7 +11,8 @@ internal fun survivingFiles(files: List<AudioFile>, outcomes: List<CleanupOutcom
     return files.filterNot { file ->
         val original = removed[file.identity]?.item?.file
         original != null && original.id == file.id && original.filename == file.filename &&
-            original.size == file.size && original.modified == file.modified && original.digest == file.digest
+            original.size == file.size && original.modified == file.modified &&
+            (file.digest == null || original.digest == file.digest)
     }
 }
 
