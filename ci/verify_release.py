@@ -1,4 +1,4 @@
-"""Verify Duplete release metadata, signed APKs, upgrade compatibility and release asset sets."""
+"""Verify Duplete release metadata, signed APKs, upgrade compatibility and the five-APK release set."""
 
 import argparse
 import hashlib
@@ -14,6 +14,11 @@ PACKAGE = "com.kmab.duplete"
 CERTIFICATE = "ef51a0d58b4e595fc61030065ce45c3d746e3ed1f610d3fe8944ea3b8c16c3db"
 TAG = re.compile(r"v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-([1-9]\d*)", re.ASCII)
 ABIS = {"armeabi-v7a", "arm64-v8a", "x86", "x86_64"}
+
+
+def asset_names(tag):
+    """The universal APK and one per ABI, as published on every release."""
+    return [f"Duplete-{tag}.apk"] + [f"Duplete-{tag}-{abi}.apk" for abi in sorted(ABIS)]
 
 
 def require(condition, reason):
@@ -63,11 +68,12 @@ def previous_release(published, revision):
 
 
 def validate_assets(release, tag):
-    wanted = f"Duplete-{tag}.apk"
+    wanted = asset_names(tag)
     require(release["tagName"] == tag, "Release tag mismatch")
     assets = release["assets"]
-    require([asset["name"] for asset in assets] == [wanted], f"Expected exactly one release asset named {wanted}")
-    require(assets[0]["state"].lower() == "uploaded" and assets[0]["size"] > 0, "Release APK upload is incomplete")
+    require(sorted(asset["name"] for asset in assets) == sorted(wanted),
+            "Expected exactly these release assets: " + ", ".join(wanted))
+    require(all(asset["state"].lower() == "uploaded" and asset["size"] > 0 for asset in assets), "Release APK upload is incomplete")
 
 
 def build_tool(name):
@@ -82,7 +88,10 @@ def build_tool(name):
     return [str(tools / (name + suffix))]
 
 
-def check_apk(apk, tag=None):
+def check_apk(apk, tag=None, abi=None):
+    # A per-ABI APK is named for the one ABI it carries. Anything else must cover all four.
+    named = re.search(r"-(arm64-v8a|armeabi-v7a|x86_64|x86)(?:-release)?\.apk$", Path(apk).name)
+    abi = abi or (named[1] if named else None)
     certs = command(*build_tool("apksigner"), "verify", "--print-certs", str(apk))
     signers = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]+)$", certs, re.MULTILINE)
     require([cert.lower() for cert in signers] == [CERTIFICATE], f"{apk}: unexpected signer set")
@@ -99,7 +108,8 @@ def check_apk(apk, tag=None):
             f"{apk}: debuggable APK or requires a split")
     native = re.search(r"^native-code: (.*)$", badging, re.MULTILINE)
     if native:
-        require(ABIS <= set(re.findall(r"'([^']+)'", native[1])), f"{apk}: incomplete native ABI coverage")
+        found = set(re.findall(r"'([^']+)'", native[1]))
+        require(ABIS <= found or (abi is not None and found == {abi}), f"{apk}: incomplete native ABI coverage")
     with ZipFile(apk) as archive:
         dex = [name for name in archive.namelist() if re.fullmatch(r"classes(?:\d+)?\.dex", name)]
         require(any(re.search(rb'~~R8\{[^}]*"compilation-mode":"release"[^}]*\}', archive.read(name)) for name in dex),
@@ -149,7 +159,7 @@ def main():
             check_apk(args.same_content, tag)
             require(apk_contents(args.apk) == apk_contents(args.same_content), "Release APK payload differs")
         if args.asset_name:
-            require(args.apk.name == f"Duplete-{tag}.apk", "Incorrect asset filename")
+            require(args.apk.name in asset_names(tag), "Incorrect asset filename")
     else:
         require(not (args.previous_apk or args.same_content or args.asset_name), "An APK is required")
     require(tag is not None, "An APK, revision or tag is required")

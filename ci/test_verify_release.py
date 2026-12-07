@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
-from verify_release import apk_contents, validate_assets, tag_code
+from verify_release import apk_contents, asset_names, validate_assets, tag_code
 
 
 class ReleaseContractTest(unittest.TestCase):
@@ -15,19 +15,26 @@ class ReleaseContractTest(unittest.TestCase):
             with self.subTest(tag=tag), self.assertRaises(ValueError):
                 tag_code(tag)
 
-    def test_only_one_complete_versioned_apk_is_publishable(self):
+    def test_only_the_five_complete_versioned_apks_are_publishable(self):
         tag = "v0.8.0-31"
-        apk = {"name": "Duplete-v0.8.0-31.apk", "state": "uploaded", "size": 2048}
+        names = asset_names(tag)
+        self.assertEqual(5, len(names))
+        self.assertEqual("Duplete-v0.8.0-31.apk", names[0])
+        self.assertIn("Duplete-v0.8.0-31-arm64-v8a.apk", names)
+        full = [{"name": name, "state": "uploaded", "size": 2048} for name in names]
         def verify(assets, release=tag):
             validate_assets({"assets": assets, "tagName": release}, tag)
 
-        verify([apk])
-        for assets in ([], [apk, apk], [apk, dict(apk, name="mapping.txt")], [apk, dict(apk, name="checksum")],
-                       [dict(apk, state="starter")], [dict(apk, size=0)], [dict(apk, name="app-release.apk")]):
+        verify(full)
+        verify(list(reversed(full)))
+        apk = full[0]
+        for assets in ([], [apk], full[:4], full + [apk], full + [dict(apk, name="mapping.txt")], full + [dict(apk, name="checksum")],
+                       full[:4] + [dict(full[4], state="starter")], full[:4] + [dict(full[4], size=0)],
+                       full[:4] + [dict(full[4], name="app-release.apk")]):
             with self.subTest(assets=assets), self.assertRaises(ValueError):
                 verify(assets)
         with self.assertRaises(ValueError):
-            verify([apk], release="v0.8.0-32")
+            verify(full, release="v0.8.0-32")
 
     def test_reordered_zip_entries_match_but_changed_payload_does_not(self):
         with TemporaryDirectory() as directory:

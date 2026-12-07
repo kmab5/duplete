@@ -1,4 +1,4 @@
-name: Release Android APK
+name: Release Android APKs
 on:
   push:
     tags: ['v*.*.*-*']
@@ -43,7 +43,7 @@ jobs:
             JAVA_HOME="$JAVA_HOME_21_X64" "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
           fi
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build signed universal APK
+      - name: Build the signed universal and per-ABI APKs
         env:
           DUPLETE_KEYSTORE_BASE64: ${{ secrets.DUPLETE_KEYSTORE_BASE64 }}
           DUPLETE_PASSWORD: ${{ secrets.DUPLETE_PASSWORD }}
@@ -53,17 +53,24 @@ jobs:
           umask 077
           trap 'rm -f "$DUPLETE_KEYSTORE"' EXIT
           printf '%s' "$DUPLETE_KEYSTORE_BASE64" | base64 --decode > "$DUPLETE_KEYSTORE"
-          ./gradlew :app:assembleRelease
-      - name: Verify and stage the signed minified APK
+          ./gradlew :app:assembleRelease -Pduplete.abiSplits=true
+      - name: Verify and stage the five signed minified APKs
         run: |
           set -euo pipefail
-          asset="Duplete-$GITHUB_REF_NAME.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$asset"
-          python3 ci/verify_release.py --apk "$asset" --tag "$GITHUB_REF_NAME" --revision HEAD --asset-name
+          tag="$GITHUB_REF_NAME"
+          mkdir release-apk
+          cp app/build/outputs/apk/release/app-universal-release.apk "release-apk/Duplete-$tag.apk"
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            cp "app/build/outputs/apk/release/app-$abi-release.apk" "release-apk/Duplete-$tag-$abi.apk"
+          done
+          test "$(ls release-apk | wc -l)" -eq 5
+          for apk in release-apk/*.apk; do
+            python3 ci/verify_release.py --apk "$apk" --tag "$tag" --revision HEAD --asset-name
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: verified-release-apk
-          path: Duplete-v*.apk
+          name: verified-release-apks
+          path: release-apk/*.apk
           if-no-files-found: error
           retention-days: 1
 
@@ -79,7 +86,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: verified-release-apk
+          name: verified-release-apks
           path: release-apk
       - uses: actions/setup-java@v4
         with:
@@ -90,13 +97,13 @@ jobs:
           if [[ ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt" ]]; then
             JAVA_HOME="$JAVA_HOME_21_X64" "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
           fi
-      - name: Verify and publish the single release asset
+      - name: Verify and publish the five release assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
-          asset="Duplete-$tag.apk"
-          local_apk="release-apk/$asset"
-          python3 ci/verify_release.py --apk "$local_apk" --revision HEAD --tag "$tag" --approved-main origin/main --asset-name
-          python3 ci/publish_release.py "$tag" "$local_apk"
+          for apk in release-apk/*.apk; do
+            python3 ci/verify_release.py --apk "$apk" --revision HEAD --tag "$tag" --approved-main origin/main --asset-name
+          done
+          python3 ci/publish_release.py "$tag" release-apk/*.apk

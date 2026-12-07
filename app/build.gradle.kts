@@ -29,6 +29,13 @@ android {
         versionName = "${providers.gradleProperty("duplete.version").get()}-$iteration"
     }
     buildFeatures { compose = true }
+    // Tagged releases publish one APK per ABI beside the universal one. Phone handoffs stay a single universal APK.
+    if (providers.gradleProperty("duplete.abiSplits").orNull == "true") splits.abi {
+        isEnable = true
+        reset()
+        include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+        isUniversalApk = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
