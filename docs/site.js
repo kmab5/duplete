@@ -76,8 +76,10 @@
         el.classList.add("is-live");
         el.style.setProperty("--ry", clamp((e.clientX - r.left) / r.width - .5, -1, 1) * 9 + "deg");
         el.style.setProperty("--rx", clamp((e.clientY - r.top) / r.height - .5, -1, 1) * -7 + "deg");
+        el.style.setProperty("--tx", clamp((e.clientX - r.left) / r.width - .5, -1, 1) * 12);
+        el.style.setProperty("--ty", clamp((e.clientY - r.top) / r.height - .5, -1, 1) * 10);
       });
-      zone.addEventListener("pointerleave", () => { el.classList.remove("is-live"); el.style.setProperty("--ry", "0deg"); el.style.setProperty("--rx", "0deg"); });
+      zone.addEventListener("pointerleave", () => { el.classList.remove("is-live"); el.style.setProperty("--ry", "0deg"); el.style.setProperty("--rx", "0deg"); el.style.setProperty("--tx", 0); el.style.setProperty("--ty", 0); });
     });
   }
   $$("[data-glow]").forEach(el => el.addEventListener("pointermove", e => {
@@ -310,6 +312,7 @@
   function draw(now) {
     requestAnimationFrame(draw);
     cards.forEach((card, i) => { if (i === side && audio.ctx) showTime(card, position()); });
+    if (!calm && !document.hidden) drawDust(now);
     if (!visible || calm) return;
     const w = field.clientWidth, h = field.clientHeight, t = now / 1000;
     pen.clearRect(0, 0, w, h);
@@ -321,14 +324,65 @@
       const near = pointer.x < 0 ? 0 : Math.exp(-Math.pow((x - pointer.x) / 130, 2)) * .5;
       const sound = audio.running ? spectrum[Math.floor(i / bars.length * 70)] / 255 * .55 : 0;
       bar.h = lerp(bar.h, idle + near + sound, .09);
-      const tall = bar.h * h * .62;
+      const tall = bar.h * h * .5;
       pen.fillStyle = near > .05 || sound > .12 ? tones.accent : tones.line;
-      pen.globalAlpha = clamp(.35 + near * 1.3 + sound, 0, .95);
-      pen.beginPath(); pen.roundRect(x - 2, h * .56 - tall / 2, 4, tall, 2); pen.fill();
+      // Stay faint behind the copy. The bars only come forward a little near the pointer or with sound.
+      pen.globalAlpha = clamp(.22 + near * .5 + sound * .6, 0, .5);
+      pen.beginPath(); pen.roundRect(x - 1.5, h * .7 - tall / 2, 3, tall, 2); pen.fill();
     });
     pen.globalAlpha = 1;
   }
   requestAnimationFrame(draw);
+
+
+  /* ---------- dust: soft purple motes behind the whole page, nudged by the pointer ---------- */
+  const dust = $("#dust"), ink2 = dust.getContext("2d");
+  let motes = [], sprite = null, mouse = { x: -9999, y: -9999, seen: 0 }, dustW = 0, dustH = 0;
+  function makeSprite() {
+    const tone = getComputedStyle(root).getPropertyValue("--accent").trim();
+    sprite = document.createElement("canvas"); sprite.width = sprite.height = 128;
+    const g = sprite.getContext("2d"), glow = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    glow.addColorStop(0, tone); glow.addColorStop(.18, tone + "aa"); glow.addColorStop(.5, tone + "33"); glow.addColorStop(1, tone + "00");
+    g.fillStyle = glow; g.fillRect(0, 0, 128, 128);
+  }
+  function sizeDust() {
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    dustW = innerWidth; dustH = innerHeight;
+    dust.width = dustW * dpr; dust.height = dustH * dpr; ink2.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const want = Math.round(clamp(dustW * dustH / 16000, 26, 90));
+    while (motes.length < want) motes.push({ x: Math.random(), y: Math.random() * 1.4, depth: .15 + Math.random() * .85, size: 5 + Math.random() * 26,
+      vx: (Math.random() - .5) * .006, vy: -.002 - Math.random() * .006, phase: Math.random() * 6.3, ox: 0, oy: 0, glow: 0 });
+    motes.length = want;
+    if (calm) drawDust(0);
+  }
+  function drawDust(now) {
+    const t = now / 1000, scroll = scrollY, paper = root.dataset.theme === "paper";
+    ink2.clearRect(0, 0, dustW, dustH);
+    const active = performance.now() - mouse.seen < 2500;
+    for (const m of motes) {
+      if (!calm) { m.x += m.vx / 60 + Math.sin(t * .3 + m.phase) * .00006; m.y += m.vy / 60; }
+      if (m.x < -.1) m.x += 1.2; if (m.x > 1.1) m.x -= 1.2;
+      // Nearer motes slide past faster as the page scrolls, which gives the background depth.
+      const span = dustH * 1.4;
+      let y = ((m.y * span - scroll * m.depth * .35) % span + span) % span - dustH * .2;
+      let x = m.x * dustW;
+      const dx = x + m.ox - mouse.x, dy = y + m.oy - mouse.y, dist = Math.hypot(dx, dy), reach = 190;
+      let tx = 0, ty = 0, lit = 0;
+      if (active && dist < reach) { const push = (1 - dist / reach); tx = dx / (dist || 1) * push * 70 * m.depth; ty = dy / (dist || 1) * push * 70 * m.depth; lit = push; }
+      m.ox = lerp(m.ox, tx, .07); m.oy = lerp(m.oy, ty, .07); m.glow = lerp(m.glow, lit, .08);
+      const size = m.size * (.6 + m.depth * .8) * (1 + m.glow * .7);
+      const pulse = .55 + .45 * Math.sin(t * .7 + m.phase);
+      ink2.globalAlpha = clamp((paper ? .2 : .26) * m.depth * pulse + m.glow * .4, 0, .75);
+      ink2.drawImage(sprite, x + m.ox - size, y + m.oy - size, size * 2, size * 2);
+    }
+    ink2.globalAlpha = 1;
+  }
+  themed.push(() => { makeSprite(); if (calm) drawDust(0); });
+  makeSprite(); sizeDust();
+  addEventListener("resize", sizeDust);
+  addEventListener("pointermove", e => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.seen = performance.now(); }, { passive: true });
+  document.addEventListener("pointerleave", () => { mouse.seen = 0; });
+  if (calm) addEventListener("scroll", () => drawDust(0), { passive: true });
 
   /* ---------- how it works: steps drive the screenshot ---------- */
   const steps = $$(".step"), shotA = $("#shot-a"), shotB = $("#shot-b"), HOLD = 6000;
