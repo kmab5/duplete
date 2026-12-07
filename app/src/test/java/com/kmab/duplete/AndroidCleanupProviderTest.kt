@@ -128,6 +128,22 @@ class AndroidCleanupProviderTest {
         assertEquals(CleanupStatus.Unverified, backend.verifyTrash(item, uri, 8).status)
     }
 
+    @Test fun indexedFilesAreFoundTheWayTheScanFoundThem() = runBlocking {
+        val media = TestMedia()
+        media.attachInfo(app, ProviderInfo().apply { authority = MediaStore.AUTHORITY })
+        ShadowContentResolver.registerProviderInternal(MediaStore.AUTHORITY, media)
+        val uri = "content://media/external_primary/audio/media/42"
+        val item = CleanupItem(AudioFile(uri, null, "track.mp3", "Music/", null, size = 40, modified = 20,
+            identity = storageKey("external_primary", "Music/track.mp3")), emptyList())
+        fun detail() = runBlocking { backend.preview(listOf(item)).single().detail }
+        // The row is found, so the check moves on to reading the file, which this fixture does not serve.
+        media.hidesTrashLookups = true
+        assertFalse(detail(), detail().contains("no longer lists"))
+        media.hidesTrashLookups = false
+        media.knowsGenerations = false
+        assertFalse(detail(), detail().contains("no longer lists"))
+    }
+
     private class TestDocuments(val directory: File) : DocumentsProvider() {
         val deletions = mutableListOf<String>()
         override fun onCreate() = true
@@ -163,6 +179,13 @@ class AndroidCleanupProviderTest {
 
     private class TestMedia : ContentProvider() {
         var trashed = false
+        var hidesTrashLookups = false
+        var knowsGenerations = true
+        override fun query(uri: Uri, projection: Array<out String>?, queryArgs: android.os.Bundle?, signal: CancellationSignal?): Cursor? {
+            if (hidesTrashLookups && queryArgs?.containsKey(MediaStore.QUERY_ARG_MATCH_TRASHED) == true) return MatrixCursor(projection)
+            if (!knowsGenerations && projection.orEmpty().contains("generation_added")) throw IllegalArgumentException("Invalid column generation_added")
+            return query(uri, projection, null, null, null)
+        }
         override fun onCreate() = true
         override fun getType(uri: Uri) = "audio/mpeg"
         override fun insert(uri: Uri, values: ContentValues?): Uri? = error("Unexpected insert")

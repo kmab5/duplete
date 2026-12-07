@@ -220,8 +220,10 @@ internal class AndroidCleanup(private val context: Context) : CleanupBackend {
             else -> null
         }
         val media = mediaUri?.let {
-            readMedia(it) ?: if (document && it.pathSegments.getOrNull(1) == "file" && isNonMediaRow(it, file)) null
-            else throw Unavailable("The indexed file could not be verified.")
+            readMedia(it) ?: if (document && (it.pathSegments.getOrNull(1) == "file" && isNonMediaRow(it, file) ||
+                    // Without audio access Android hides the indexed row. The folder grant still covers the document.
+                    context.checkSelfPermission(audioPermission) != PackageManager.PERMISSION_GRANTED)) null
+            else throw Unavailable("Android no longer lists this file. Scan again, then retry.")
         }
         if (media?.trashed == true) throw Unavailable("The file is already in Android trash.")
         var flags = 0
@@ -352,23 +354,36 @@ internal class AndroidCleanup(private val context: Context) : CleanupBackend {
         }
     }
 
+    /**
+     * Looks the row up the way the scan does first. Some devices return nothing for a single item when
+     * trashed rows are requested, or lack optional columns, and that must not block a file the scan just listed.
+     */
     private fun readMedia(uri: Uri): MediaRow? {
         if (uri.authority != MediaStore.AUTHORITY || uri.lastPathSegment?.toLongOrNull() == null) return null
         val id = ContentUris.parseId(uri)
-        val audio = ContentUris.withAppendedId(MediaStore.Audio.Media.getContentUri(MediaStore.getVolumeName(uri)), id)
-        val columns = arrayOf("_id", "volume_name", "relative_path", "_display_name", "_size", "date_modified",
-            "is_trashed", "generation_added")
-        val args = Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE) }
-        return resolver.query(audio, columns, args, null)?.use { cursor ->
-            if (!cursor.moveToFirst() || cursor.getLong(0) != id) return@use null
-            val volume = cursor.getString(1) ?: return@use null
-            val audioUri = ContentUris.withAppendedId(MediaStore.Audio.Media.getContentUri(volume), cursor.getLong(0))
-            val name = cursor.getString(3).orEmpty()
-            val folder = cursor.getString(2)
-            val key = if (folder == null || name.isEmpty()) audioUri.toString() else storageKey(volume, folder + name)
-            MediaRow(audioUri, cursor.longOrNull(7), cursor.getInt(6) == 1,
-                CheckedFile(key, name, cursor.longOrNull(4), cursor.longOrNull(5)))
-        }
+        val uriVolume = MediaStore.getVolumeName(uri)
+        val audio = ContentUris.withAppendedId(MediaStore.Audio.Media.getContentUri(uriVolume), id)
+        val base = arrayOf("_id", "volume_name", "relative_path", "_display_name", "_size", "date_modified")
+        val full = base + arrayOf("is_trashed", "generation_added")
+        val withTrash = Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE) }
+        fun attempt(columns: Array<String>, args: Bundle?): MediaRow? = try {
+            resolver.query(audio, columns, args, null)?.use { cursor ->
+                if (!cursor.moveToFirst() || cursor.getLong(0) != id) return@use null
+                // Name the volume as the scan did, so the identity matches what was reviewed.
+                val volume = if (uriVolume == MediaStore.VOLUME_EXTERNAL) cursor.getString(1) ?: uriVolume else uriVolume
+                val audioUri = ContentUris.withAppendedId(MediaStore.Audio.Media.getContentUri(volume), id)
+                val name = cursor.getString(3).orEmpty()
+                val folder = cursor.getString(2)
+                val key = if (folder == null || name.isEmpty()) audioUri.toString() else storageKey(volume, folder + name)
+                val extended = columns.size > base.size
+                MediaRow(audioUri, if (extended) cursor.longOrNull(7) else null,
+                    extended && cursor.getInt(6) == 1,
+                    CheckedFile(key, name, cursor.longOrNull(4), cursor.longOrNull(5)))
+            }
+        } catch (e: SecurityException) { throw e }
+        catch (_: RuntimeException) { null }
+        // Default visibility hides trashed rows, so a hit here is a live file.
+        return attempt(full, null) ?: attempt(full, withTrash) ?: attempt(base, null)
     }
 
     private fun <T> queryOne(uri: Uri, columns: Array<String>, extract: (Cursor) -> T): T =
