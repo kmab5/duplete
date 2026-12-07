@@ -4,6 +4,7 @@ plans/
 
 .gradle/
 .kotlin/
+__pycache__/
 .idea/
 local.properties
 *.iml

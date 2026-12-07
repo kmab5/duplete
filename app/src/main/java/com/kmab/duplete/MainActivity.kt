@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         refreshPermission()
+        library.cleanup.recover()
         setContent {
             val state by library.state.collectAsState()
             val sources by library.sources.collectAsState()

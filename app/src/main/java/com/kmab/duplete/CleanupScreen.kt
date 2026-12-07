@@ -22,7 +22,8 @@ internal fun CleanupScreen(cleanup: CleanupController, launch: (PendingIntent) -
                     Modifier.padding(vertical = 16.dp))
             }
             CleanupStage.Report -> {
-                Text("${cleanup.outcomes.size} file outcomes", Modifier.padding(vertical = 12.dp))
+                if (cleanup.message.isNotEmpty()) Text(cleanup.message)
+                Text(if (cleanup.outcomes.size == 1) "1 file outcome" else "${cleanup.outcomes.size} file outcomes", Modifier.padding(vertical = 12.dp))
                 LazyColumn(Modifier.weight(1f)) {
                     items(cleanup.outcomes, key = { it.item.file.identity }) { result ->
                         ListItem(headlineContent = { Text(result.item.file.filename) },

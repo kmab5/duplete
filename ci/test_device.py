@@ -60,6 +60,30 @@ def launch():
     adb("shell", "am", "start", "-W", "-n", APP + "/.MainActivity")
 
 
+def test_indexed_trash(original):
+    copy = "/sdcard/Music/Duplete/zz-ci-copy.wav"
+    adb("shell", "cp", original, copy)
+    adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_file", "--arg", copy)
+    tap(text="Scan again")
+    node(text="2 audio files")
+    tap(text="Keep best per take", scroll=True)
+    tap(text="Preview cleanup", scroll=True)
+    tap(text="Move 1 to trash")
+    node(resource="button1")
+    adb("shell", "input", "keyevent", "4")
+    node(text="1 file outcome")
+    tap(text="Done")
+    assert adb("shell", "test", "-f", copy) == ""
+    tap(text="Preview cleanup", scroll=True)
+    tap(text="Move 1 to trash")
+    tap(resource="button1")
+    node(text="1 file outcome")
+    tap(text="Done")
+    node(text="1 audio file")
+    adb("shell", "test", "-f", original)
+    adb("shell", "test", "!", "-e", copy)
+
+
 def open_picker_item(title, api):
     if api > 30:
         tap(text=title)
@@ -154,7 +178,7 @@ def test_document_sources(indexed_file):
     assert len(adb("shell", "find", root, "-name", "Track.wav").splitlines()) == 2
     tap(text="Review permanent deletion (1)")
     tap(text="Delete permanently")
-    node(text="1 file outcomes")
+    node(text="1 file outcome")
     tap(text="Done")
     node(text="1 audio file")
     assert len(adb("shell", "find", root, "-name", "Track.wav").splitlines()) == 1
@@ -212,6 +236,7 @@ def main():
     node(text="Scan again")
     print("Passed permission denial/retry, empty scan, media discovery, rescan, rotation and large-text checks.")
     adb("shell", "settings", "put", "system", "font_scale", "1.0")
+    test_indexed_trash(remote)
     test_document_sources(remote)
 
 

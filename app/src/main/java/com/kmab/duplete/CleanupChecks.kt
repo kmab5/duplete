@@ -6,6 +6,15 @@ internal enum class CleanupStatus { Completed, Cancelled, Skipped, Failed, Unver
 internal data class CleanupCheck(val item: CleanupItem, val route: CleanupRoute, val detail: String)
 internal data class CleanupOutcome(val item: CleanupItem, val status: CleanupStatus, val detail: String)
 
+internal fun survivingFiles(files: List<AudioFile>, outcomes: List<CleanupOutcome>): List<AudioFile> {
+    val removed = outcomes.filter { it.status == CleanupStatus.Completed }.associateBy { it.item.file.identity }
+    return files.filterNot { file ->
+        val original = removed[file.identity]?.item?.file
+        original != null && original.id == file.id && original.filename == file.filename &&
+            original.size == file.size && original.modified == file.modified && original.digest == file.digest
+    }
+}
+
 internal data class CheckedFile(
     val identity: String,
     val filename: String,

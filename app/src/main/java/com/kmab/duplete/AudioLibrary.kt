@@ -89,7 +89,11 @@ class AudioLibrary(application: Application) : AndroidViewModel(application) {
         (token as? String)?.let { id to it }
     }.toMap())
     val overrides = mutableOverrides.asStateFlow()
-    internal val cleanup = CleanupController(AndroidCleanup(application), viewModelScope) { scan() }
+    private val cleanupBackend = AndroidCleanup(application)
+    internal val cleanup = CleanupController(cleanupBackend, viewModelScope,
+        CleanupJournal(File(application.noBackupFilesDir, "cleanup.journal")),
+        { record -> cleanupBackend.verifyTrash(record.item, requireNotNull(record.mediaUri), record.generation) },
+        ::reconcileCleanup)
 
     private val draftStore = SelectionStore(File(application.noBackupFilesDir, "cleanup.selection"))
     private val draftWrites = kotlinx.coroutines.channels.Channel<SelectionDraft>(kotlinx.coroutines.channels.Channel.CONFLATED)
@@ -263,7 +267,36 @@ class AudioLibrary(application: Application) : AndroidViewModel(application) {
         mutableState.value = scanning.previous ?: LibraryState.Cancelled
     }
 
-    fun scan() {
+    private suspend fun reconcileCleanup(outcomes: List<CleanupOutcome>) {
+        if (outcomes.all { it.status == CleanupStatus.Cancelled }) return
+        job?.cancel()
+        job = null
+        refreshAccess()
+        do {
+            val check = accessJob
+            check?.join()
+        } while (check !== accessJob)
+        val previous = when (val current = state.value) {
+            is LibraryState.Results -> current
+            is LibraryState.Scanning -> current.previous
+            else -> null
+        }
+        val actual = scope
+        if (previous != null && actual != null) {
+            val retained = previous.copy(files = survivingFiles(previous.files, outcomes))
+            // Invalidate the pre-cleanup snapshot even if the replacement cannot be saved.
+            val revision = UUID.randomUUID().toString()
+            withContext(Dispatchers.IO) { options.edit().putString("scopeRevision", revision).commit() }
+            val revised = actual.copy(revision = revision)
+            scope = revised
+            mutableState.value = retained
+            try { withContext(Dispatchers.IO) { snapshot.write(revised, retained) } }
+            catch (_: IOException) { /* The following scan retries snapshot persistence. */ }
+        }
+        scan(acceptPartial = true)
+    }
+
+    fun scan(acceptPartial: Boolean = false) {
         if (job?.isActive == true) return
         refreshAccess()
         job = viewModelScope.launch {
@@ -285,7 +318,7 @@ class AudioLibrary(application: Application) : AndroidViewModel(application) {
                     refreshAccess()
                     return@launch
                 }
-                if (previous != null && scanned.unavailable.isNotEmpty() && previous.files.isNotEmpty() &&
+                if (!acceptPartial && previous != null && scanned.unavailable.isNotEmpty() && previous.files.isNotEmpty() &&
                     (previous.unavailable.isEmpty() || scanned.files.size < previous.files.size)) {
                     mutableState.value = previous.copy(notice =
                         "Showing your previous scan. Couldn’t read " + scanned.unavailable.joinToString() + ".")

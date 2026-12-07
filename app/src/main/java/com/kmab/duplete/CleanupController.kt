@@ -4,7 +4,11 @@ import android.app.PendingIntent
 import androidx.compose.runtime.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.IOException
 
 internal enum class CleanupStage { Idle, Checking, Preview, ConfirmPermanent, Working, Report }
 
@@ -21,7 +25,11 @@ internal fun cleanupItems(groups: List<SongGroup>, draft: SelectionDraft): List<
 internal class CleanupController(
     private val backend: CleanupBackend,
     private val scope: CoroutineScope,
-    private val refresh: (List<CleanupOutcome>) -> Unit,
+    private val journal: CleanupJournal? = null,
+    private val verifyInterruptedTrash: suspend (CleanupRecord) -> CleanupOutcome = {
+        CleanupOutcome(it.item, CleanupStatus.Unverified, "Interrupted before verification.")
+    },
+    private val refresh: suspend (List<CleanupOutcome>) -> Unit,
 ) {
     var stage by mutableStateOf(CleanupStage.Idle)
         private set
@@ -34,6 +42,41 @@ internal class CleanupController(
     var message by mutableStateOf("")
         private set
     private var pending: TrashBatch? = null
+    private var operation: Job? = null
+    private var recoveryStarted = false
+    private var recovering = false
+
+    fun recover() {
+        val store = journal ?: return
+        if (recoveryStarted) return
+        recoveryStarted = true
+        recovering = true
+        scope.launch {
+            try {
+                val entries = withContext(Dispatchers.IO) { store.load() }
+                if (entries.isEmpty()) return@launch
+                stage = CleanupStage.Working
+                val result = entries.map { row ->
+                    when {
+                        row.status != null -> CleanupOutcome(row.item, row.status, row.detail)
+                        row.mediaUri != null -> verifyInterruptedTrash(row)
+                        else -> CleanupOutcome(row.item, CleanupStatus.Unverified,
+                            "Deletion was interrupted. Check the provider before making a new selection.")
+                    }
+                }
+                finish(result)
+            } catch (_: IOException) {
+                message = "The previous cleanup report could not be read. Check the original locations."
+                stage = CleanupStage.Report
+            } finally { recovering = false }
+        }
+    }
+
+    private suspend fun checkpoint(pending: List<CleanupRecord>) {
+        val store = journal ?: return
+        val rows = outcomes.map { CleanupRecord(it.item, status = it.status, detail = it.detail) } + pending
+        withContext(Dispatchers.IO) { store.save(rows) }
+    }
     val available: List<CleanupCheck>
         get() {
             val attempted = outcomes.mapTo(hashSetOf()) { it.item.file.identity }
@@ -41,7 +84,7 @@ internal class CleanupController(
         }
 
     fun open(groups: List<SongGroup>, draft: SelectionDraft) {
-        if (stage != CleanupStage.Idle) return
+        if (stage != CleanupStage.Idle || recovering) return
         val items = cleanupItems(groups, draft)
         if (items.isEmpty()) return
         keepers = groups.filter { group -> group.files.any { it.identity in draft.selected } }
@@ -56,8 +99,28 @@ internal class CleanupController(
     }
 
     fun dismiss() {
-        if (stage == CleanupStage.Checking || stage == CleanupStage.Working) return
+        if (stage == CleanupStage.Working) return
+        if (stage == CleanupStage.Checking) {
+            operation?.cancel()
+            reset()
+            return
+        }
         if (stage == CleanupStage.ConfirmPermanent) { stage = CleanupStage.Preview; return }
+        if (journal != null && (outcomes.isNotEmpty() || stage == CleanupStage.Report)) {
+            stage = CleanupStage.Working
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { journal?.clear() }
+                    reset()
+                } catch (_: IOException) {
+                    message = "Android couldn’t dismiss the saved report. Try again."
+                    stage = CleanupStage.Report
+                }
+            }
+        } else reset()
+    }
+
+    private fun reset() {
         stage = CleanupStage.Idle
         checks = emptyList()
         outcomes = emptyList()
@@ -78,7 +141,10 @@ internal class CleanupController(
         if (stage != CleanupStage.ConfirmPermanent) return
         val items = available.filter { it.route == CleanupRoute.Permanent }.map { it.item }
         stage = CleanupStage.Working
-        runOperation(items) { finish(backend.deleteConfirmed(items)) }
+        runOperation(items) {
+            checkpoint(items.map { CleanupRecord(it) })
+            finish(backend.deleteConfirmed(items))
+        }
     }
 
     fun trash(launch: (PendingIntent) -> Unit) {
@@ -91,6 +157,8 @@ internal class CleanupController(
             val prompt = batch.request
             if (prompt == null) finish(batch.outcomes)
             else {
+                checkpoint(batch.items.map { CleanupRecord(it, batch.mediaUris[it.file.identity], batch.generations[it.file.identity]) } +
+                    batch.outcomes.map { CleanupRecord(it.item, status = it.status, detail = it.detail) })
                 pending = batch
                 try { launch(prompt) } catch (e: Exception) { pending = null; throw e }
             }
@@ -104,7 +172,7 @@ internal class CleanupController(
     }
 
     private fun runOperation(items: List<CleanupItem>, work: suspend () -> Unit) {
-        scope.launch {
+        operation = scope.launch {
             try { work() }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) {
@@ -114,12 +182,19 @@ internal class CleanupController(
         }
     }
 
-    private fun finish(result: List<CleanupOutcome>) {
+    private suspend fun finish(result: List<CleanupOutcome>) {
         val skipped = checks.filter { it.route == CleanupRoute.Skip }.map {
             CleanupOutcome(it.item, CleanupStatus.Skipped, it.detail)
         }
         outcomes = (outcomes + result + skipped).distinctBy { it.item.file.identity }
+        try { checkpoint(emptyList()) } catch (_: IOException) {
+            message = "Android couldn’t save this report for the next launch."
+        }
+        try { refresh(result) }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) {
+            message = "Cleanup results are available. Scan the library again to refresh its contents."
+        }
         stage = CleanupStage.Report
-        refresh(result)
     }
 }
