@@ -32,7 +32,7 @@ internal fun GroupRow(group: SongGroup, open: () -> Unit) {
 }
 
 @Composable
-internal fun GroupReview(group: SongGroup, player: ReviewPlayer, selection: ReviewSelection, inspect: (AudioFile) -> Unit, separate: (String) -> Unit,
+internal fun GroupReview(group: SongGroup, player: ReviewPlayer, selection: ReviewSelection, cleanup: () -> Unit, inspect: (AudioFile) -> Unit, separate: (String) -> Unit,
                          edit: () -> Unit, dismiss: () -> Unit) {
     var comparing by rememberSaveable { mutableStateOf(false) }
     val versionsList = rememberLazyListState()
@@ -51,6 +51,9 @@ internal fun GroupReview(group: SongGroup, player: ReviewPlayer, selection: Revi
                             TextButton(onClick = edit) { Text("Edit group") }
                         }
                         GroupSelectionPanel(group, selection)
+                        if (group.files.any { it.identity in selection.draft.selected }) {
+                            OutlinedButton(cleanup) { Text("Preview cleanup for this group") }
+                        }
                         ReviewSectionTitle("${group.files.size} versions")
                     }
                     items(group.files, key = { it.identity }) { file ->

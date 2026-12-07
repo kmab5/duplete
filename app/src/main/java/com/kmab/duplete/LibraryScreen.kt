@@ -41,7 +41,7 @@ internal fun LibraryScreen(
     separate: (String) -> Unit, reset: (String) -> Unit,
     onAction: () -> Unit, onCancel: () -> Unit,
     onFolder: () -> Unit, onFiles: () -> Unit, onRemove: (ScanSource) -> Unit, onPermission: () -> Unit,
-    onCleanup: () -> Unit,
+    onCleanup: (List<SongGroup>) -> Unit,
 ) {
     var showSources by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -84,7 +84,7 @@ internal fun LibraryScreen(
                 detailId = null
             }, reset = if (detail.identity in overrides) ({ reset(detail.identity); detailId = null }) else null) { detailId = null }
             openGroup != null -> groupScreen.SaveableStateProvider("review") {
-                GroupReview(openGroup, player, selection, { detailId = it.id }, { id ->
+                GroupReview(openGroup, player, selection, { player.clear(); onCleanup(listOf(openGroup)) }, { detailId = it.id }, { id ->
                     separate(id)
                     groupId = if (openGroup.files.size > 2) openGroup.files.first { it.identity != id }.identity else null
                 }, { editing = ArrayList(openGroup.files.map { it.identity }) }) { groupId = null }
@@ -175,7 +175,7 @@ internal fun LibraryScreen(
                                                 Column(Modifier.weight(1f)) { scan() }
                                                 Column(Modifier.weight(1f)) { browse() }
                                             } else { scan(); browse() }
-                                            BatchSelectionPanel(selection, onCleanup)
+                                            BatchSelectionPanel(selection) { player.clear(); onCleanup(groups) }
                                         }
                                     } else LibraryBrowse(tab == Destination.Groups, visible, groups, settings, player, { detailId = it.id },
                                         { groupId = it.files.first().identity })

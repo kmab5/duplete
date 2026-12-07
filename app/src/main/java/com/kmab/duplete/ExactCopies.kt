@@ -40,5 +40,14 @@ internal suspend fun InputStream.checkedDigest(size: Long?, buffer: ByteArray = 
         digest.update(buffer, 0, n)
         total += n
     }
-    return if (total == size) digest.digest().joinToString("") { "%02x".format(it) } else null
+    if (size != null && total != size) return null
+    val hex = "0123456789abcdef"
+    val bytes = digest.digest()
+    return buildString(bytes.size * 2) {
+        for (byte in bytes) {
+            val value = byte.toInt() and 255
+            append(hex[value ushr 4])
+            append(hex[value and 15])
+        }
+    }
 }

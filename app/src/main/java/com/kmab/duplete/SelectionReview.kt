@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -61,12 +62,23 @@ internal class ReviewSelection(private val scope: CoroutineScope, private val sa
         calculation?.cancel()
         applying = true
         calculation = scope.launch {
-            val choices = withContext(Dispatchers.Default) { targets.map { it to suggestKeepers(it, mode) } }
-            tiedPools = (tiedPools - choices.flatMap { it.second.reasons.keys }.toSet()) +
-                choices.flatMap { it.second.tiedPools.entries }.associate { it.toPair() }
-            reasons = reasons + choices.flatMap { it.second.reasons.entries }.associate { it.toPair() }
-            proposedForCleanup = (proposedForCleanup - choices.flatMap { it.second.reasons.keys }.toSet()) +
-                choices.flatMap { it.second.selected }
+            val choices = withContext(Dispatchers.Default) { targets.map {
+                ensureActive()
+                it to suggestKeepers(it, mode)
+            } }
+            val nextReasons = reasons.toMutableMap()
+            val nextPools = tiedPools.toMutableMap()
+            val nextProposed = proposedForCleanup.toMutableSet()
+            for ((_, suggestion) in choices) {
+                nextProposed.removeAll(suggestion.reasons.keys)
+                suggestion.reasons.keys.forEach(nextPools::remove)
+                nextReasons.putAll(suggestion.reasons)
+                nextPools.putAll(suggestion.tiedPools)
+                nextProposed.addAll(suggestion.selected)
+            }
+            reasons = nextReasons
+            tiedPools = nextPools
+            proposedForCleanup = nextProposed
             change(draft.applySuggestions(choices))
             applying = false
         }
@@ -149,18 +161,16 @@ internal fun GroupSelectionPanel(group: SongGroup, selection: ReviewSelection) {
 
 @Composable
 private fun SelectionPanel(title: String, groups: List<SongGroup>, selection: ReviewSelection) {
-    val files = remember(groups) { groups.flatMap { it.files }.distinctBy { it.identity } }
+    val sizes = remember(groups) { SelectionSizes(groups) }
     val selected = selection.draft.selected
-    val summary = remember(files, selected) {
-        val marked = files.filter { it.identity in selected }
-        val unknown = marked.count { it.size == null || it.size < 0 }
-        val bytes = marked.sumOf { (it.size ?: 0L).coerceAtLeast(0L) }
+    val summary = remember(sizes, selected) {
+        val (marked, remaining, bytes, unknown) = sizes.count(selected)
         buildString {
-            append("${marked.size} marked for cleanup · ${files.size - marked.size} remain")
-            if (marked.isNotEmpty()) {
+            append("$marked marked for cleanup · $remaining remain")
+            if (marked > 0) {
                 append("\n")
-                if (unknown < marked.size) append("%,d bytes".format(bytes))
-                if (unknown in 1 until marked.size) append(" + ")
+                if (unknown < marked) append("%,d bytes".format(bytes))
+                if (unknown in 1 until marked) append(" + ")
                 if (unknown > 0) append("$unknown with unknown size")
             }
         }
@@ -176,6 +186,30 @@ private fun SelectionPanel(title: String, groups: List<SongGroup>, selection: Re
             OutlinedButton({ selection.apply(groups, KeeperMode.PER_SONG) }) { Text("Keep one per song") }
             TextButton({ selection.clear(groups) }) { Text("Reset selection") }
         }
+    }
+}
+
+internal data class SelectionTotals(val marked: Int, val remaining: Int, val bytes: Long, val unknown: Int)
+
+internal class SelectionSizes(groups: List<SongGroup>) {
+    private val sizes = buildMap {
+        for (group in groups) for (file in group.files) put(file.identity, file.size ?: -1L)
+    }
+
+    fun count(selected: Set<String>): SelectionTotals {
+        var marked = 0
+        var bytes = 0L
+        var unknown = 0
+        fun add(size: Long) {
+            marked++
+            if (size < 0) unknown++ else bytes += size
+        }
+        if (selected.size < sizes.size) {
+            for (id in selected) sizes[id]?.let(::add)
+        } else {
+            for ((id, size) in sizes) if (id in selected) add(size)
+        }
+        return SelectionTotals(marked, sizes.size - marked, bytes, unknown)
     }
 }
 

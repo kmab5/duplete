@@ -16,8 +16,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -117,7 +120,8 @@ internal fun ListeningControls(player: ReviewPlayer, first: AudioFile, second: A
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
             val side = if (second == null) "" else if (active == first) " · Version A" else " · Version B"
-            Text(status + side, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(status + side, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Text(active.filename, style = MaterialTheme.typography.titleMedium)
             if (second != null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -139,7 +143,11 @@ internal fun ListeningControls(player: ReviewPlayer, first: AudioFile, second: A
             val upper = duration.coerceAtLeast(1).toFloat()
             Slider(value = value.coerceIn(0f, upper), onValueChange = { dragging = it },
                 valueRange = 0f..upper, enabled = ready && duration > 0,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Playback position" },
+                modifier = Modifier.fillMaxWidth().semantics {
+                    contentDescription = "Playback position"
+                    stateDescription = if (duration > 0) "${clockTime(value.toLong())} of ${clockTime(duration)}"
+                        else clockTime(value.toLong())
+                },
                 onValueChangeFinished = {
                     dragging?.let { player.seek(active.id, it.toLong()) }
                     dragging = null

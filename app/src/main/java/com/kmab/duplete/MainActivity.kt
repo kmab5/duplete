@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
                 onFiles = { chooseFiles.launch(arrayOf("*/*")) },
                 onRemove = { library.remove(it, granted) },
                 onPermission = ::requestDeviceAccess,
-                onCleanup = { library.cleanup.open(groups, library.selection.draft) },
+                onCleanup = { targets -> library.cleanup.open(targets, library.selection.draft) },
             )
             CleanupScreen(library.cleanup) { request ->
                 trashFiles.launch(androidx.activity.result.IntentSenderRequest.Builder(request.intentSender).build())

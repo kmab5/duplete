@@ -17,10 +17,43 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal enum class Destination(val title: String, val icon: Int) {
     Library("Library", R.drawable.ic_library), Groups("Groups", R.drawable.ic_groups), Audio("Audio", R.drawable.ic_note)
+}
+
+internal data class BrowseMatches(val files: List<AudioFile> = emptyList(), val groups: List<SongGroup> = emptyList())
+
+internal suspend fun searchBrowsePage(files: List<AudioFile>, groups: List<SongGroup>, groupsTab: Boolean,
+                                      terms: List<String>, filter: String): BrowseMatches = withContext(Dispatchers.Default) {
+    val context = currentCoroutineContext()
+    if (!groupsTab) return@withContext BrowseMatches(files = files.filter {
+        context.ensureActive()
+        it.matchesQuery(terms)
+    })
+    BrowseMatches(groups = groups.filter { group ->
+        context.ensureActive()
+        val included = when (filter) {
+            "Edited" -> group.manual
+            "Exact copies" -> {
+                val seen = HashSet<String>()
+                group.files.any { file ->
+                    context.ensureActive()
+                    file.digest?.let { !seen.add(it) } == true
+                }
+            }
+            else -> true
+        }
+        included && (terms.isEmpty() || group.files.any {
+            context.ensureActive()
+            it.matchesQuery(terms)
+        })
+    })
 }
 
 @Composable
@@ -30,18 +63,16 @@ internal fun LibraryBrowse(groupsTab: Boolean, files: List<AudioFile>, groups: L
     var filter by rememberSaveable { mutableStateOf("All") }
     var requested by rememberSaveable { mutableIntStateOf(0) }
     val terms = remember(query) { searchTerms(query) }
-    val matchingFiles = remember(files, terms, groupsTab) {
-        if (groupsTab) emptyList() else if (terms.isEmpty()) files else files.filter { it.matchesQuery(terms) }
-    }
-    val matchingGroups = remember(groups, query, filter, groupsTab) {
-        if (!groupsTab) emptyList() else groups.filter { group ->
-            (terms.isEmpty() || group.files.any { it.matchesQuery(terms) }) && when (filter) {
-                "Exact copies" -> group.files.mapNotNull { it.digest }.let { it.size > it.distinct().size }
-                "Edited" -> group.manual
-                else -> true
-            }
+    val search = terms.isNotEmpty() || (groupsTab && filter != "All")
+    val request = remember(files, groups, terms, filter, groupsTab) { Any() }
+    val matches = if (!search) BrowseMatches(files, groups) else key(request) {
+        val result by produceState<BrowseMatches?>(null) {
+            value = searchBrowsePage(files, groups, groupsTab, terms, filter)
         }
+        result
     }
+    val matchingFiles = matches?.files.orEmpty()
+    val matchingGroups = matches?.groups.orEmpty()
     val page = BrowsePage(if (groupsTab) matchingGroups.size else matchingFiles.size, requested, settings.pageSize)
     val pageFiles = if (groupsTab) emptyList() else matchingFiles.subList(page.start, page.end)
     val playback = rememberListPlayback(player, pageFiles)
@@ -87,6 +118,7 @@ internal fun LibraryBrowse(groupsTab: Boolean, files: List<AudioFile>, groups: L
                 }
             }
             if (page.total == 0) Text(when {
+                matches == null -> "Searching…"
                 query.isNotBlank() -> "No matches for this search."
                 groupsTab && filter != "All" -> "No groups match this filter."
                 groupsTab -> "No song groups found in the scanned sources."

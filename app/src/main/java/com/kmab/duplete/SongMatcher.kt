@@ -22,6 +22,9 @@ private fun String?.sequenceNumber() = this?.substringBefore('/')?.trim()?.toInt
 
 internal class TrackClues(val file: AudioFile) {
     val title = titleKey(if (file.name.origin == "Filename") file.name.filenameTitle else file.title)
+    // Inserting or removing a character flips one bit. A substitution flips at most two
+    // and a transposition flips none. Collisions can only weaken this rejection bound.
+    val letterParity = title.fold(0L) { bits, c -> bits xor (1L shl (c.code and 63)) }
     val alias = titleKey(file.name.filenameTitle).takeUnless { it == title }.orEmpty()
     val artist = file.name.artist.meaningful()
     val recording = file.tags["ISRC"]?.trim()?.uppercase()?.replace("-", "")?.takeIf(recordingCode::matches)
@@ -71,7 +74,7 @@ internal class TrackClues(val file: AudioFile) {
         val sameAlias = alias.isNotEmpty() && (alias == other.alias || alias == other.title) ||
             other.alias.isNotEmpty() && other.alias == title
         if (sameTitle && sameArtist) return "same title and performer, durations within 2 s"
-        val relatedTitle = sameAlias || near(title, other.title)
+        val relatedTitle = sameAlias || near(this, other)
         if (relatedTitle && sameArtist && sameSlot(other)) return "related titles, same performer, album and track, durations within 2 s"
         if (sameTitle && sameSlot(other) && independentCredit(other))
             return "same title, album, track and credit, durations within 2 s"
@@ -89,7 +92,7 @@ private fun link(a: TrackClues, b: TrackClues): Link = when {
     a.title.isNotEmpty() && a.title == b.title -> Link.TITLE
     a.catalogueConnection(b) -> Link.CATALOGUE
     a.alias.isNotEmpty() && (a.alias == b.title || a.alias == b.alias) || b.alias.isNotEmpty() && b.alias == a.title -> Link.FILENAME
-    near(a.title, b.title) -> Link.SPELLING
+    near(a, b) -> Link.SPELLING
     else -> Link.NONE
 }
 
@@ -97,21 +100,29 @@ private fun closeDuration(a: TrackClues, b: TrackClues) =
     a.duration != null && b.duration != null && a.duration > 0 && b.duration > 0 && abs(a.duration - b.duration) <= 2000
 
 // Bounded optimal-string-alignment distance also catches adjacent transpositions.
-private fun near(a: String, b: String): Boolean {
+private fun near(left: TrackClues, right: TrackClues): Boolean {
+    val a = left.title
+    val b = right.title
     val shortest = minOf(a.length, b.length)
     if (shortest < 4 || maxOf(a.length, b.length) > 160) return false
     val limit = if (shortest >= 10) 2 else 1
     if (abs(a.length - b.length) > limit) return false
+    if (java.lang.Long.bitCount(left.letterParity xor right.letterParity) > limit * 2) return false
     var prev = IntArray(b.length + 1) { it }
     var older = prev.copyOf()
     var row = IntArray(b.length + 1)
     for (i in 1..a.length) {
         row.fill(limit + 1)
         row[0] = i
+        var best = row[0]
         for (j in maxOf(1, i - limit)..minOf(b.length, i + limit)) {
             row[j] = minOf(row[j - 1] + 1, prev[j] + 1, prev[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
             if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) row[j] = minOf(row[j], older[j - 2] + 1)
+            best = minOf(best, row[j])
         }
+        // Any later alignment within budget must pass through this row, or transpose
+        // across it from a previous row whose one-character deletion was within budget.
+        if (best > limit) return false
         val recycle = older
         older = prev
         prev = row
