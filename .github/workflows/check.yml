@@ -26,7 +26,6 @@ jobs:
             JAVA_HOME="$JAVA_HOME_21_X64" "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
           fi
       - uses: gradle/actions/setup-gradle@v4
-      - run: python3 -m unittest discover -s ci -p test_*release.py
       - run: python3 -m unittest discover -s ci -p 'test_*release.py'
       - run: ./gradlew :app:testReleaseUnitTest :app:lintRelease :app:assembleDebug
 
